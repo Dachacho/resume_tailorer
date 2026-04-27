@@ -6,16 +6,16 @@ alwaysApply: true
 
 # Resume Tailorer MVP
 
-A full-stack web application where users sign up, upload resumes, paste job descriptions, and receive AI-tailored resumes with match scores.
+A full-stack web application where users sign up with Google, upload resumes, paste job descriptions, and receive AI-tailored resumes with match scores.
 
 ## Tech Stack (Do Not Change)
 
 - **Frontend**: React + Vite + Tailwind CSS
 - **Backend**: Node.js + Express
-- **Database**: PostgreSQL + Drizzle ORM
-- **Auth**: JWT-based (lightweight, no heavy platforms)
-- **Payments**: Lemon Squeezy (Checkout + Webhooks)
-- **AI**: OpenAI API
+- **Database**: PostgreSQL + Drizzle ORM (Docker for local dev)
+- **Auth**: Google OAuth only → JWT sessions
+- **Payments**: Lemon Squeezy (Subscriptions + Webhooks)
+- **AI**: OpenAI API (model TBD)
 
 ## Project Structure
 
@@ -26,13 +26,13 @@ A full-stack web application where users sign up, upload resumes, paste job desc
 │   │   ├── pages/             # Page components (Home, Dashboard, Login, etc.)
 │   │   ├── hooks/             # Custom React hooks
 │   │   ├── lib/               # Utilities (api client, helpers)
-│   │   ├── context/           # React context (auth)
+│   │   ├── context/           # React context (auth, theme)
 │   │   └── App.tsx
 │   └── ...
 ├── server/                    # Express backend
 │   ├── src/
 │   │   ├── routes/            # Express route handlers
-│   │   │   ├── auth.ts        # /api/auth/*
+│   │   │   ├── auth.ts        # /api/auth/* (Google OAuth)
 │   │   │   ├── resume.ts      # /api/resume/*
 │   │   │   └── payments.ts    # /api/payments/*
 │   │   ├── middleware/        # Auth middleware, error handlers
@@ -40,10 +40,11 @@ A full-stack web application where users sign up, upload resumes, paste job desc
 │   │   │   ├── schema.ts      # Drizzle schema definitions
 │   │   │   ├── index.ts       # DB connection
 │   │   │   └── migrations/    # Drizzle migrations
-│   │   ├── services/          # Business logic (openai, lemonsqueezy, pdf)
+│   │   ├── services/          # Business logic (openai, lemonsqueezy, file-parser)
 │   │   ├── lib/               # Utilities (jwt, validation)
 │   │   └── index.ts           # Express app entry
 │   └── ...
+├── docker-compose.yml         # PostgreSQL for local dev
 └── package.json               # Root workspace config
 ```
 
@@ -58,23 +59,29 @@ A full-stack web application where users sign up, upload resumes, paste job desc
 
 ```typescript
 // server/src/db/schema.ts
-import { pgTable, text, integer, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { pgTable, text, integer, timestamp, uuid, boolean } from 'drizzle-orm/pg-core';
 
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
+  googleId: text('google_id').notNull().unique(),
   email: text('email').notNull().unique(),
-  passwordHash: text('password_hash').notNull(),
-  credits: integer('credits').notNull().default(0),
+  name: text('name'),
+  avatarUrl: text('avatar_url'),
+  plan: text('plan').notNull().default('free'), // free, pro
+  tailorsUsedThisMonth: integer('tailors_used_this_month').notNull().default(0),
+  tailorResetDate: timestamp('tailor_reset_date'),
+  lemonSqueezyCustomerId: text('lemonsqueezy_customer_id'),
+  lemonSqueezySubscriptionId: text('lemonsqueezy_subscription_id'),
   createdAt: timestamp('created_at').defaultNow(),
 });
 
-export const payments = pgTable('payments', {
+export const subscriptions = pgTable('subscriptions', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').references(() => users.id).notNull(),
-  lemonSqueezyOrderId: text('lemonsqueezy_order_id').notNull(),
-  amount: integer('amount').notNull(), // cents
-  credits: integer('credits').notNull(),
-  status: text('status').notNull(), // pending, completed, failed
+  lemonSqueezySubscriptionId: text('lemonsqueezy_subscription_id').notNull(),
+  status: text('status').notNull(), // active, cancelled, past_due, paused
+  plan: text('plan').notNull(), // pro (expandable later)
+  currentPeriodEnd: timestamp('current_period_end'),
   createdAt: timestamp('created_at').defaultNow(),
 });
 
@@ -90,67 +97,89 @@ export const tailoredResumes = pgTable('tailored_resumes', {
 });
 ```
 
+## Subscription Model
+
+### Plans (pricing TBD)
+
+| Plan | Price | Limits |
+|------|-------|--------|
+| **Free** | $0 | X tailors/month (e.g., 2-3) |
+| **Pro** | $X/month | Unlimited tailors |
+
+### Usage Tracking
+
+- Free users: track `tailorsUsedThisMonth`, reset monthly via `tailorResetDate`
+- Pro users: unlimited, no tracking needed
+- Check plan + usage before processing
+
+```typescript
+async function canUserTailor(userId: string): Promise<boolean> {
+  const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
+  if (!user) return false;
+  
+  if (user.plan === 'pro') return true;
+  
+  // Free plan: check monthly limit
+  const FREE_LIMIT = 3; // TBD
+  
+  // Reset counter if new month
+  if (!user.tailorResetDate || isNewMonth(user.tailorResetDate)) {
+    await db.update(users)
+      .set({ tailorsUsedThisMonth: 0, tailorResetDate: new Date() })
+      .where(eq(users.id, userId));
+    return true;
+  }
+  
+  return user.tailorsUsedThisMonth < FREE_LIMIT;
+}
+```
+
 ## API Structure
 
 ### Auth Routes (`/api/auth`)
-- `POST /api/auth/register` - Create account (email, password)
-- `POST /api/auth/login` - Login, returns JWT
+- `GET /api/auth/google` - Redirect to Google OAuth
+- `GET /api/auth/google/callback` - Google OAuth callback, creates/updates user, returns JWT
 - `GET /api/auth/me` - Get current user (requires auth)
+- `POST /api/auth/logout` - Clear session (client-side JWT removal)
 
 ### Resume Routes (`/api/resume`)
-- `POST /api/resume/tailor` - Upload PDF + job description, returns tailored resume
+- `POST /api/resume/tailor` - Upload PDF/DOCX + job description, returns tailored resume
   - Requires auth
-  - Checks credits > 0
-  - Decrements credits on success
+  - Checks plan limits
+  - Increments usage for free users
   - Returns: { scoreBefore, scoreAfter, tailoredResume }
+- `GET /api/resume/history` - Get user's tailoring history (for later)
 
 ### Payment Routes (`/api/payments`)
-- `POST /api/payments/create-checkout` - Create Lemon Squeezy checkout URL
-- `POST /api/payments/webhook` - Lemon Squeezy webhook (verify signature)
-  - On `order_created`: add credits to user
-
-## Credit System
-
-- Users start with 0 credits
-- Each resume tailor costs 1 credit
-- Credit packages: 5 credits = $5, 20 credits = $15, 50 credits = $30
-- Check credits before processing, decrement atomically
-
-```typescript
-// Simple credit check pattern
-async function tailorResume(userId: string, pdf: Buffer, jobDesc: string) {
-  const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
-  
-  if (!user || user.credits < 1) {
-    throw new Error('Insufficient credits');
-  }
-  
-  // Decrement first to prevent race conditions
-  await db.update(users)
-    .set({ credits: sql`credits - 1` })
-    .where(and(eq(users.id, userId), gt(users.credits, 0)));
-  
-  // Process resume...
-}
-```
+- `POST /api/payments/create-checkout` - Create Lemon Squeezy subscription checkout
+- `POST /api/payments/webhook` - Lemon Squeezy webhook
+  - `subscription_created`: upgrade user to pro
+  - `subscription_updated`: handle plan changes
+  - `subscription_cancelled`: downgrade to free
+- `POST /api/payments/portal` - Get Lemon Squeezy customer portal URL
 
 ## File Upload Handling
 
 - Use `multer` for multipart form data
-- Accept only PDF files, max 10MB
-- Use `pdf-parse` to extract text
+- Accept PDF and DOCX files, max 10MB
+- Use `pdf-parse` for PDF text extraction
+- Use `mammoth` for DOCX text extraction
 - Don't store files permanently for MVP (process in memory)
 
 ```typescript
-// Simple multer setup
+const ALLOWED_MIMETYPES = [
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document', // .docx
+];
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    if (file.mimetype === 'application/pdf') {
+    if (ALLOWED_MIMETYPES.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error('Only PDF files allowed'));
+      cb(new Error('Only PDF and DOCX files allowed'));
     }
   },
 });
@@ -159,57 +188,114 @@ const upload = multer({
 ## Lemon Squeezy Webhook Pattern
 
 ```typescript
-// server/src/routes/payments.ts
-import crypto from 'crypto';
-
 router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
   const signature = req.headers['x-signature'] as string;
-  const secret = process.env.LEMONSQUEEZY_WEBHOOK_SECRET!;
   
-  // Verify webhook signature
-  const hmac = crypto.createHmac('sha256', secret);
-  const digest = hmac.update(req.body).digest('hex');
-  
-  if (signature !== digest) {
+  if (!verifyWebhookSignature(req.body, signature)) {
     return res.status(401).json({ error: 'Invalid signature' });
   }
   
-  try {
-    const event = JSON.parse(req.body.toString());
-    
-    if (event.meta.event_name === 'order_created') {
-      const userId = event.meta.custom_data.user_id;
-      const credits = parseInt(event.meta.custom_data.credits);
-      const orderId = event.data.id;
+  const event = JSON.parse(req.body.toString());
+  const eventName = event.meta.event_name;
+  
+  switch (eventName) {
+    case 'subscription_created':
+    case 'subscription_updated': {
+      const customerId = event.data.attributes.customer_id;
+      const subscriptionId = event.data.id;
+      const status = event.data.attributes.status;
+      
+      // Find user by customer ID or custom_data.user_id
+      const userId = event.meta.custom_data?.user_id;
       
       await db.update(users)
-        .set({ credits: sql`credits + ${credits}` })
+        .set({ 
+          plan: status === 'active' ? 'pro' : 'free',
+          lemonSqueezyCustomerId: customerId.toString(),
+          lemonSqueezySubscriptionId: subscriptionId,
+        })
         .where(eq(users.id, userId));
-      
-      await db.update(payments)
-        .set({ status: 'completed' })
-        .where(eq(payments.lemonSqueezyOrderId, orderId));
+      break;
     }
     
-    res.json({ received: true });
-  } catch (err) {
-    res.status(400).json({ error: 'Webhook processing failed' });
+    case 'subscription_cancelled':
+    case 'subscription_expired': {
+      const subscriptionId = event.data.id;
+      
+      await db.update(users)
+        .set({ plan: 'free' })
+        .where(eq(users.lemonSqueezySubscriptionId, subscriptionId));
+      break;
+    }
   }
+  
+  res.json({ received: true });
 });
+```
+
+## Docker Setup for PostgreSQL
+
+```yaml
+# docker-compose.yml
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: resume_tailorer_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: resume_tailorer
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  postgres_data:
+```
+
+```bash
+# Start database
+docker-compose up -d
+
+# Connection string
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/resume_tailorer
 ```
 
 ## Environment Variables
 
 ```env
 # server/.env
-DATABASE_URL=postgresql://user:pass@localhost:5432/resume_tailorer
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/resume_tailorer
 JWT_SECRET=your-jwt-secret-min-32-chars
+
+# Google OAuth
+GOOGLE_CLIENT_ID=your-google-client-id
+GOOGLE_CLIENT_SECRET=your-google-client-secret
+GOOGLE_CALLBACK_URL=http://localhost:3001/api/auth/google/callback
+
+# OpenAI (model TBD)
 OPENAI_API_KEY=sk-...
+
+# Lemon Squeezy
 LEMONSQUEEZY_API_KEY=your-api-key
 LEMONSQUEEZY_STORE_ID=your-store-id
 LEMONSQUEEZY_WEBHOOK_SECRET=your-webhook-secret
+
 CLIENT_URL=http://localhost:5173
 
 # client/.env
 VITE_API_URL=http://localhost:3001
+VITE_GOOGLE_CLIENT_ID=your-google-client-id
 ```
+
+## Future Enhancements (Post-MVP)
+
+- [ ] Resume history page with past tailored resumes
+- [ ] Download tailored resume as PDF/DOCX
+- [ ] Multiple AI models to choose from
+- [ ] Resume templates
+- [ ] Cover letter generation
+- [ ] LinkedIn optimization

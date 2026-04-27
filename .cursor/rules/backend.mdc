@@ -1,5 +1,5 @@
 ---
-description: Backend-specific patterns for Express + Drizzle + Lemon Squeezy
+description: Backend-specific patterns for Express + Drizzle + Google OAuth + Lemon Squeezy
 globs: server/**/*.ts
 alwaysApply: false
 ---
@@ -22,7 +22,7 @@ const app = express();
 // Lemon Squeezy webhook needs raw body - must be before express.json()
 app.use('/api/payments/webhook', express.raw({ type: 'application/json' }));
 
-app.use(cors({ origin: process.env.CLIENT_URL }));
+app.use(cors({ origin: process.env.CLIENT_URL, credentials: true }));
 app.use(express.json());
 
 app.use('/api/auth', authRouter);
@@ -32,6 +32,102 @@ app.use('/api/payments', paymentsRouter);
 app.use(errorHandler);
 
 app.listen(3001, () => console.log('Server running on :3001'));
+```
+
+## Google OAuth Flow
+
+```typescript
+// server/src/routes/auth.ts
+import { Router } from 'express';
+import { OAuth2Client } from 'google-auth-library';
+import { db } from '../db';
+import { users } from '../db/schema';
+import { eq } from 'drizzle-orm';
+import { signToken } from '../lib/jwt';
+
+const router = Router();
+
+const oauth2Client = new OAuth2Client(
+  process.env.GOOGLE_CLIENT_ID,
+  process.env.GOOGLE_CLIENT_SECRET,
+  process.env.GOOGLE_CALLBACK_URL
+);
+
+// Redirect to Google
+router.get('/google', (req, res) => {
+  const url = oauth2Client.generateAuthUrl({
+    access_type: 'offline',
+    scope: ['openid', 'email', 'profile'],
+  });
+  res.redirect(url);
+});
+
+// Google callback
+router.get('/google/callback', async (req, res) => {
+  try {
+    const { code } = req.query;
+    const { tokens } = await oauth2Client.getToken(code as string);
+    oauth2Client.setCredentials(tokens);
+
+    // Get user info
+    const response = await fetch(
+      `https://www.googleapis.com/oauth2/v2/userinfo`,
+      { headers: { Authorization: `Bearer ${tokens.access_token}` } }
+    );
+    const googleUser = await response.json();
+
+    // Find or create user
+    let user = await db.query.users.findFirst({
+      where: eq(users.googleId, googleUser.id),
+    });
+
+    if (!user) {
+      const [newUser] = await db.insert(users).values({
+        googleId: googleUser.id,
+        email: googleUser.email,
+        name: googleUser.name,
+        avatarUrl: googleUser.picture,
+        plan: 'free',
+        tailorsUsedThisMonth: 0,
+      }).returning();
+      user = newUser;
+    }
+
+    // Create JWT
+    const token = signToken(user.id);
+
+    // Redirect to frontend with token
+    res.redirect(`${process.env.CLIENT_URL}/auth/callback?token=${token}`);
+  } catch (error) {
+    console.error('OAuth error:', error);
+    res.redirect(`${process.env.CLIENT_URL}/login?error=oauth_failed`);
+  }
+});
+
+// Get current user
+router.get('/me', auth, async (req, res) => {
+  const { userId } = req as AuthRequest;
+  
+  const user = await db.query.users.findFirst({
+    where: eq(users.id, userId),
+    columns: {
+      id: true,
+      email: true,
+      name: true,
+      avatarUrl: true,
+      plan: true,
+      tailorsUsedThisMonth: true,
+    },
+  });
+
+  if (!user) {
+    return res.status(404).json({ error: 'User not found' });
+  }
+
+  res.json({ user });
+});
+
+export { router as authRouter };
 ```
 
 ## Auth Middleware
@@ -81,20 +177,86 @@ export function verifyToken(token: string): { userId: string } {
 }
 ```
 
-## Password Handling
+## Usage Limit Check
 
 ```typescript
-// server/src/lib/password.ts
-import bcrypt from 'bcrypt';
+// server/src/lib/usage.ts
+import { db } from '../db';
+import { users } from '../db/schema';
+import { eq } from 'drizzle-orm';
 
-const SALT_ROUNDS = 10;
+const FREE_MONTHLY_LIMIT = 3; // TBD - adjust as needed
 
-export async function hashPassword(password: string): Promise<string> {
-  return bcrypt.hash(password, SALT_ROUNDS);
+export async function canUserTailor(userId: string): Promise<{ allowed: boolean; reason?: string }> {
+  const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
+  
+  if (!user) {
+    return { allowed: false, reason: 'User not found' };
+  }
+  
+  // Pro users: unlimited
+  if (user.plan === 'pro') {
+    return { allowed: true };
+  }
+  
+  // Free users: check monthly limit
+  const now = new Date();
+  const resetDate = user.tailorResetDate;
+  
+  // Reset if new month
+  if (!resetDate || isNewMonth(resetDate, now)) {
+    await db.update(users)
+      .set({ tailorsUsedThisMonth: 0, tailorResetDate: now })
+      .where(eq(users.id, userId));
+    return { allowed: true };
+  }
+  
+  if (user.tailorsUsedThisMonth >= FREE_MONTHLY_LIMIT) {
+    return { 
+      allowed: false, 
+      reason: `Free plan limit reached (${FREE_MONTHLY_LIMIT}/month). Upgrade to Pro for unlimited.` 
+    };
+  }
+  
+  return { allowed: true };
 }
 
-export async function verifyPassword(password: string, hash: string): Promise<boolean> {
-  return bcrypt.compare(password, hash);
+export async function incrementUsage(userId: string): Promise<void> {
+  const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
+  
+  // Only increment for free users
+  if (user?.plan === 'free') {
+    await db.update(users)
+      .set({ tailorsUsedThisMonth: (user.tailorsUsedThisMonth || 0) + 1 })
+      .where(eq(users.id, userId));
+  }
+}
+
+function isNewMonth(lastReset: Date, now: Date): boolean {
+  return lastReset.getMonth() !== now.getMonth() || 
+         lastReset.getFullYear() !== now.getFullYear();
+}
+```
+
+## File Parsing Service
+
+```typescript
+// server/src/services/file-parser.ts
+import pdfParse from 'pdf-parse';
+import mammoth from 'mammoth';
+
+export async function extractText(buffer: Buffer, mimetype: string): Promise<string> {
+  if (mimetype === 'application/pdf') {
+    const data = await pdfParse(buffer);
+    return data.text;
+  }
+  
+  if (mimetype === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+    const result = await mammoth.extractRawText({ buffer });
+    return result.value;
+  }
+  
+  throw new Error('Unsupported file type');
 }
 ```
 
@@ -106,9 +268,12 @@ import OpenAI from 'openai';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
+// Model TBD - using gpt-4o as placeholder
+const MODEL = process.env.OPENAI_MODEL || 'gpt-4o';
+
 export async function tailorResume(resumeText: string, jobDescription: string) {
   const response = await openai.chat.completions.create({
-    model: 'gpt-4o',
+    model: MODEL,
     messages: [
       {
         role: 'system',
@@ -144,18 +309,6 @@ Focus on:
 }
 ```
 
-## PDF Parsing
-
-```typescript
-// server/src/services/pdf.ts
-import pdfParse from 'pdf-parse';
-
-export async function extractTextFromPDF(buffer: Buffer): Promise<string> {
-  const data = await pdfParse(buffer);
-  return data.text;
-}
-```
-
 ## Lemon Squeezy Service
 
 ```typescript
@@ -165,16 +318,10 @@ import crypto from 'crypto';
 const API_KEY = process.env.LEMONSQUEEZY_API_KEY!;
 const STORE_ID = process.env.LEMONSQUEEZY_STORE_ID!;
 
-const CREDIT_PACKAGES = [
-  { credits: 5, priceInCents: 500, name: '5 Credits', variantId: 'variant_1' },
-  { credits: 20, priceInCents: 1500, name: '20 Credits', variantId: 'variant_2' },
-  { credits: 50, priceInCents: 3000, name: '50 Credits', variantId: 'variant_3' },
-];
+// Subscription variant ID - set up in Lemon Squeezy dashboard
+const PRO_VARIANT_ID = process.env.LEMONSQUEEZY_PRO_VARIANT_ID!;
 
-export async function createCheckoutUrl(userId: string, packageIndex: number) {
-  const pkg = CREDIT_PACKAGES[packageIndex];
-  if (!pkg) throw new Error('Invalid package');
-
+export async function createSubscriptionCheckout(userId: string, userEmail: string) {
   const response = await fetch('https://api.lemonsqueezy.com/v1/checkouts', {
     method: 'POST',
     headers: {
@@ -187,13 +334,13 @@ export async function createCheckoutUrl(userId: string, packageIndex: number) {
         type: 'checkouts',
         attributes: {
           checkout_data: {
+            email: userEmail,
             custom: {
               user_id: userId,
-              credits: pkg.credits.toString(),
             },
           },
           product_options: {
-            redirect_url: `${process.env.CLIENT_URL}/dashboard?payment=success`,
+            redirect_url: `${process.env.CLIENT_URL}/dashboard?subscription=success`,
           },
         },
         relationships: {
@@ -201,7 +348,7 @@ export async function createCheckoutUrl(userId: string, packageIndex: number) {
             data: { type: 'stores', id: STORE_ID },
           },
           variant: {
-            data: { type: 'variants', id: pkg.variantId },
+            data: { type: 'variants', id: PRO_VARIANT_ID },
           },
         },
       },
@@ -212,12 +359,230 @@ export async function createCheckoutUrl(userId: string, packageIndex: number) {
   return { url: data.data.attributes.url };
 }
 
+export async function getCustomerPortalUrl(customerId: string): Promise<string> {
+  const response = await fetch(
+    `https://api.lemonsqueezy.com/v1/customers/${customerId}`,
+    {
+      headers: {
+        'Authorization': `Bearer ${API_KEY}`,
+        'Accept': 'application/vnd.api+json',
+      },
+    }
+  );
+  
+  const data = await response.json();
+  return data.data.attributes.urls.customer_portal;
+}
+
 export function verifyWebhookSignature(body: Buffer, signature: string): boolean {
   const secret = process.env.LEMONSQUEEZY_WEBHOOK_SECRET!;
   const hmac = crypto.createHmac('sha256', secret);
   const digest = hmac.update(body).digest('hex');
   return signature === digest;
 }
+```
+
+## Resume Tailor Route
+
+```typescript
+// server/src/routes/resume.ts
+import { Router } from 'express';
+import multer from 'multer';
+import { auth, AuthRequest } from '../middleware/auth';
+import { db } from '../db';
+import { tailoredResumes } from '../db/schema';
+import { extractText } from '../services/file-parser';
+import { tailorResume } from '../services/openai';
+import { canUserTailor, incrementUsage } from '../lib/usage';
+
+const router = Router();
+
+const ALLOWED_MIMETYPES = [
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+];
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (ALLOWED_MIMETYPES.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only PDF and DOCX files allowed'));
+    }
+  },
+});
+
+router.post('/tailor', auth, upload.single('resume'), async (req, res, next) => {
+  try {
+    const { userId } = req as AuthRequest;
+    const { jobDescription } = req.body;
+    const file = req.file;
+
+    if (!file) {
+      return res.status(400).json({ error: 'Resume file required (PDF or DOCX)' });
+    }
+    if (!jobDescription) {
+      return res.status(400).json({ error: 'Job description required' });
+    }
+
+    // Check usage limits
+    const { allowed, reason } = await canUserTailor(userId);
+    if (!allowed) {
+      return res.status(403).json({ error: reason });
+    }
+
+    // Extract text from file
+    const resumeText = await extractText(file.buffer, file.mimetype);
+
+    // Process with AI
+    const tailored = await tailorResume(resumeText, jobDescription);
+
+    // Increment usage for free users
+    await incrementUsage(userId);
+
+    // Save to history
+    await db.insert(tailoredResumes).values({
+      userId,
+      originalFilename: file.originalname,
+      jobDescription,
+      scoreBefore: tailored.scoreBefore,
+      scoreAfter: tailored.scoreAfter,
+      resultMarkdown: tailored.tailoredResume,
+    });
+
+    res.json(tailored);
+  } catch (error) {
+    next(error);
+  }
+});
+
+// History endpoint (for later)
+router.get('/history', auth, async (req, res) => {
+  const { userId } = req as AuthRequest;
+  
+  const history = await db.query.tailoredResumes.findMany({
+    where: eq(tailoredResumes.userId, userId),
+    orderBy: [desc(tailoredResumes.createdAt)],
+    limit: 50,
+  });
+  
+  res.json({ history });
+});
+
+export { router as resumeRouter };
+```
+
+## Payments Route
+
+```typescript
+// server/src/routes/payments.ts
+import { Router } from 'express';
+import express from 'express';
+import { auth, AuthRequest } from '../middleware/auth';
+import { db } from '../db';
+import { users, subscriptions } from '../db/schema';
+import { eq } from 'drizzle-orm';
+import { 
+  createSubscriptionCheckout, 
+  getCustomerPortalUrl,
+  verifyWebhookSignature 
+} from '../services/lemonsqueezy';
+
+const router = Router();
+
+router.post('/create-checkout', auth, async (req, res) => {
+  try {
+    const { userId } = req as AuthRequest;
+    
+    const user = await db.query.users.findFirst({
+      where: eq(users.id, userId),
+    });
+    
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    
+    const { url } = await createSubscriptionCheckout(userId, user.email);
+    res.json({ url });
+  } catch (error) {
+    console.error('Checkout error:', error);
+    res.status(500).json({ error: 'Failed to create checkout' });
+  }
+});
+
+router.post('/portal', auth, async (req, res) => {
+  try {
+    const { userId } = req as AuthRequest;
+    
+    const user = await db.query.users.findFirst({
+      where: eq(users.id, userId),
+    });
+    
+    if (!user?.lemonSqueezyCustomerId) {
+      return res.status(400).json({ error: 'No subscription found' });
+    }
+    
+    const url = await getCustomerPortalUrl(user.lemonSqueezyCustomerId);
+    res.json({ url });
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to get portal URL' });
+  }
+});
+
+router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+  const signature = req.headers['x-signature'] as string;
+  
+  if (!verifyWebhookSignature(req.body, signature)) {
+    return res.status(401).json({ error: 'Invalid signature' });
+  }
+  
+  try {
+    const event = JSON.parse(req.body.toString());
+    const eventName = event.meta.event_name;
+    
+    console.log('Webhook event:', eventName);
+    
+    switch (eventName) {
+      case 'subscription_created':
+      case 'subscription_updated': {
+        const customerId = event.data.attributes.customer_id;
+        const subscriptionId = event.data.id;
+        const status = event.data.attributes.status;
+        const userId = event.meta.custom_data?.user_id;
+        
+        if (userId) {
+          await db.update(users)
+            .set({ 
+              plan: status === 'active' ? 'pro' : 'free',
+              lemonSqueezyCustomerId: customerId.toString(),
+              lemonSqueezySubscriptionId: subscriptionId,
+            })
+            .where(eq(users.id, userId));
+        }
+        break;
+      }
+      
+      case 'subscription_cancelled':
+      case 'subscription_expired': {
+        const subscriptionId = event.data.id;
+        
+        await db.update(users)
+          .set({ plan: 'free' })
+          .where(eq(users.lemonSqueezySubscriptionId, subscriptionId));
+        break;
+      }
+    }
+    
+    res.json({ received: true });
+  } catch (err) {
+    console.error('Webhook error:', err);
+    res.status(400).json({ error: 'Webhook processing failed' });
+  }
+});
+
+export { router as paymentsRouter };
 ```
 
 ## Drizzle Setup
@@ -244,150 +609,14 @@ import { Request, Response, NextFunction } from 'express';
 export function errorHandler(err: Error, req: Request, res: Response, next: NextFunction) {
   console.error('Error:', err);
 
-  if (err.message === 'Only PDF files allowed') {
+  if (err.message === 'Only PDF and DOCX files allowed') {
     return res.status(400).json({ error: err.message });
   }
 
-  if (err.message === 'Insufficient credits') {
-    return res.status(402).json({ error: err.message });
+  if (err.message.includes('limit reached')) {
+    return res.status(403).json({ error: err.message });
   }
 
   res.status(500).json({ error: 'Internal server error' });
 }
-```
-
-## Route Example: Resume Tailor
-
-```typescript
-// server/src/routes/resume.ts
-import { Router } from 'express';
-import multer from 'multer';
-import { auth, AuthRequest } from '../middleware/auth';
-import { db } from '../db';
-import { users, tailoredResumes } from '../db/schema';
-import { eq, gt, and, sql } from 'drizzle-orm';
-import { extractTextFromPDF } from '../services/pdf';
-import { tailorResume } from '../services/openai';
-
-const router = Router();
-
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 },
-  fileFilter: (req, file, cb) => {
-    if (file.mimetype === 'application/pdf') cb(null, true);
-    else cb(new Error('Only PDF files allowed'));
-  },
-});
-
-router.post('/tailor', auth, upload.single('resume'), async (req, res, next) => {
-  try {
-    const { userId } = req as AuthRequest;
-    const { jobDescription } = req.body;
-    const file = req.file;
-
-    if (!file) {
-      return res.status(400).json({ error: 'Resume PDF required' });
-    }
-    if (!jobDescription) {
-      return res.status(400).json({ error: 'Job description required' });
-    }
-
-    // Check and decrement credits atomically
-    const result = await db.update(users)
-      .set({ credits: sql`credits - 1` })
-      .where(and(eq(users.id, userId), gt(users.credits, 0)))
-      .returning();
-
-    if (result.length === 0) {
-      return res.status(402).json({ error: 'Insufficient credits' });
-    }
-
-    // Extract text and process
-    const resumeText = await extractTextFromPDF(file.buffer);
-    const tailored = await tailorResume(resumeText, jobDescription);
-
-    // Save result
-    await db.insert(tailoredResumes).values({
-      userId,
-      originalFilename: file.originalname,
-      jobDescription,
-      scoreBefore: tailored.scoreBefore,
-      scoreAfter: tailored.scoreAfter,
-      resultMarkdown: tailored.tailoredResume,
-    });
-
-    res.json(tailored);
-  } catch (error) {
-    next(error);
-  }
-});
-
-export { router as resumeRouter };
-```
-
-## Route Example: Payments with Lemon Squeezy
-
-```typescript
-// server/src/routes/payments.ts
-import { Router } from 'express';
-import express from 'express';
-import { auth, AuthRequest } from '../middleware/auth';
-import { db } from '../db';
-import { users, payments } from '../db/schema';
-import { eq, sql } from 'drizzle-orm';
-import { createCheckoutUrl, verifyWebhookSignature } from '../services/lemonsqueezy';
-
-const router = Router();
-
-router.post('/create-checkout', auth, async (req, res) => {
-  try {
-    const { userId } = req as AuthRequest;
-    const { packageIndex } = req.body;
-    
-    const { url } = await createCheckoutUrl(userId, packageIndex);
-    res.json({ url });
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to create checkout' });
-  }
-});
-
-router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
-  const signature = req.headers['x-signature'] as string;
-  
-  if (!verifyWebhookSignature(req.body, signature)) {
-    return res.status(401).json({ error: 'Invalid signature' });
-  }
-  
-  try {
-    const event = JSON.parse(req.body.toString());
-    
-    if (event.meta.event_name === 'order_created') {
-      const userId = event.meta.custom_data.user_id;
-      const credits = parseInt(event.meta.custom_data.credits);
-      const orderId = event.data.id;
-      
-      // Add credits to user
-      await db.update(users)
-        .set({ credits: sql`credits + ${credits}` })
-        .where(eq(users.id, userId));
-      
-      // Record payment
-      await db.insert(payments).values({
-        userId,
-        lemonSqueezyOrderId: orderId,
-        amount: event.data.attributes.total,
-        credits,
-        status: 'completed',
-      });
-    }
-    
-    res.json({ received: true });
-  } catch (err) {
-    console.error('Webhook error:', err);
-    res.status(400).json({ error: 'Webhook processing failed' });
-  }
-});
-
-export { router as paymentsRouter };
 ```
