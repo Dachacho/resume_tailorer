@@ -1,0 +1,215 @@
+---
+description: Resume Tailorer MVP - Project Configuration
+globs: **/*
+alwaysApply: true
+---
+
+# Resume Tailorer MVP
+
+A full-stack web application where users sign up, upload resumes, paste job descriptions, and receive AI-tailored resumes with match scores.
+
+## Tech Stack (Do Not Change)
+
+- **Frontend**: React + Vite + Tailwind CSS
+- **Backend**: Node.js + Express
+- **Database**: PostgreSQL + Drizzle ORM
+- **Auth**: JWT-based (lightweight, no heavy platforms)
+- **Payments**: Lemon Squeezy (Checkout + Webhooks)
+- **AI**: OpenAI API
+
+## Project Structure
+
+```
+├── client/                    # React frontend
+│   ├── src/
+│   │   ├── components/        # Reusable UI components
+│   │   ├── pages/             # Page components (Home, Dashboard, Login, etc.)
+│   │   ├── hooks/             # Custom React hooks
+│   │   ├── lib/               # Utilities (api client, helpers)
+│   │   ├── context/           # React context (auth)
+│   │   └── App.tsx
+│   └── ...
+├── server/                    # Express backend
+│   ├── src/
+│   │   ├── routes/            # Express route handlers
+│   │   │   ├── auth.ts        # /api/auth/*
+│   │   │   ├── resume.ts      # /api/resume/*
+│   │   │   └── payments.ts    # /api/payments/*
+│   │   ├── middleware/        # Auth middleware, error handlers
+│   │   ├── db/
+│   │   │   ├── schema.ts      # Drizzle schema definitions
+│   │   │   ├── index.ts       # DB connection
+│   │   │   └── migrations/    # Drizzle migrations
+│   │   ├── services/          # Business logic (openai, lemonsqueezy, pdf)
+│   │   ├── lib/               # Utilities (jwt, validation)
+│   │   └── index.ts           # Express app entry
+│   └── ...
+└── package.json               # Root workspace config
+```
+
+## Architecture Principles
+
+1. **Single backend service** - No microservices, everything in one Express app
+2. **Simple over clever** - Prefer explicit code over abstractions
+3. **Fast iteration** - Easy to modify, debug, and extend
+4. **MVP mindset** - Build what's needed now, refactor later
+
+## Database Schema
+
+```typescript
+// server/src/db/schema.ts
+import { pgTable, text, integer, timestamp, uuid } from 'drizzle-orm/pg-core';
+
+export const users = pgTable('users', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  email: text('email').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  credits: integer('credits').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+export const payments = pgTable('payments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').references(() => users.id).notNull(),
+  lemonSqueezyOrderId: text('lemonsqueezy_order_id').notNull(),
+  amount: integer('amount').notNull(), // cents
+  credits: integer('credits').notNull(),
+  status: text('status').notNull(), // pending, completed, failed
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+export const tailoredResumes = pgTable('tailored_resumes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').references(() => users.id).notNull(),
+  originalFilename: text('original_filename'),
+  jobDescription: text('job_description').notNull(),
+  scoreBefore: integer('score_before'),
+  scoreAfter: integer('score_after'),
+  resultMarkdown: text('result_markdown'),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+```
+
+## API Structure
+
+### Auth Routes (`/api/auth`)
+- `POST /api/auth/register` - Create account (email, password)
+- `POST /api/auth/login` - Login, returns JWT
+- `GET /api/auth/me` - Get current user (requires auth)
+
+### Resume Routes (`/api/resume`)
+- `POST /api/resume/tailor` - Upload PDF + job description, returns tailored resume
+  - Requires auth
+  - Checks credits > 0
+  - Decrements credits on success
+  - Returns: { scoreBefore, scoreAfter, tailoredResume }
+
+### Payment Routes (`/api/payments`)
+- `POST /api/payments/create-checkout` - Create Lemon Squeezy checkout URL
+- `POST /api/payments/webhook` - Lemon Squeezy webhook (verify signature)
+  - On `order_created`: add credits to user
+
+## Credit System
+
+- Users start with 0 credits
+- Each resume tailor costs 1 credit
+- Credit packages: 5 credits = $5, 20 credits = $15, 50 credits = $30
+- Check credits before processing, decrement atomically
+
+```typescript
+// Simple credit check pattern
+async function tailorResume(userId: string, pdf: Buffer, jobDesc: string) {
+  const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
+  
+  if (!user || user.credits < 1) {
+    throw new Error('Insufficient credits');
+  }
+  
+  // Decrement first to prevent race conditions
+  await db.update(users)
+    .set({ credits: sql`credits - 1` })
+    .where(and(eq(users.id, userId), gt(users.credits, 0)));
+  
+  // Process resume...
+}
+```
+
+## File Upload Handling
+
+- Use `multer` for multipart form data
+- Accept only PDF files, max 10MB
+- Use `pdf-parse` to extract text
+- Don't store files permanently for MVP (process in memory)
+
+```typescript
+// Simple multer setup
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype === 'application/pdf') {
+      cb(null, true);
+    } else {
+      cb(new Error('Only PDF files allowed'));
+    }
+  },
+});
+```
+
+## Lemon Squeezy Webhook Pattern
+
+```typescript
+// server/src/routes/payments.ts
+import crypto from 'crypto';
+
+router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+  const signature = req.headers['x-signature'] as string;
+  const secret = process.env.LEMONSQUEEZY_WEBHOOK_SECRET!;
+  
+  // Verify webhook signature
+  const hmac = crypto.createHmac('sha256', secret);
+  const digest = hmac.update(req.body).digest('hex');
+  
+  if (signature !== digest) {
+    return res.status(401).json({ error: 'Invalid signature' });
+  }
+  
+  try {
+    const event = JSON.parse(req.body.toString());
+    
+    if (event.meta.event_name === 'order_created') {
+      const userId = event.meta.custom_data.user_id;
+      const credits = parseInt(event.meta.custom_data.credits);
+      const orderId = event.data.id;
+      
+      await db.update(users)
+        .set({ credits: sql`credits + ${credits}` })
+        .where(eq(users.id, userId));
+      
+      await db.update(payments)
+        .set({ status: 'completed' })
+        .where(eq(payments.lemonSqueezyOrderId, orderId));
+    }
+    
+    res.json({ received: true });
+  } catch (err) {
+    res.status(400).json({ error: 'Webhook processing failed' });
+  }
+});
+```
+
+## Environment Variables
+
+```env
+# server/.env
+DATABASE_URL=postgresql://user:pass@localhost:5432/resume_tailorer
+JWT_SECRET=your-jwt-secret-min-32-chars
+OPENAI_API_KEY=sk-...
+LEMONSQUEEZY_API_KEY=your-api-key
+LEMONSQUEEZY_STORE_ID=your-store-id
+LEMONSQUEEZY_WEBHOOK_SECRET=your-webhook-secret
+CLIENT_URL=http://localhost:5173
+
+# client/.env
+VITE_API_URL=http://localhost:3001
+```
