@@ -8,6 +8,8 @@ alwaysApply: true
 
 A full-stack web application where users sign up with Google, upload resumes, paste job descriptions, and receive AI-tailored resumes with match scores.
 
+> **IMPORTANT**: Before implementing any feature, read `PROGRESS.md` at the project root to check what's already implemented and where. Update it after completing features.
+
 ## Tech Stack (Do Not Change)
 
 - **Frontend**: React + Vite + Tailwind CSS
