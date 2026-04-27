@@ -218,20 +218,62 @@ await db.update(users)
   .where(and(eq(users.id, userId), gt(users.credits, 0)));
 ```
 
-## Testing (When Needed)
+## Testing
 
-For MVP, focus on manual testing. Add automated tests for:
-- Payment webhook handling (critical path)
-- Credit deduction logic (money involved)
+### Test Location
+
+Tests live next to source files with `.test.ts` extension:
+```
+src/
+├── lib/
+│   ├── jwt.ts
+│   └── jwt.test.ts
+├── middleware/
+│   ├── auth.ts
+│   └── auth.test.ts
+```
+
+### Testing Rules
+
+1. **Every new feature needs tests** - Before implementing a new feature, check if related tests exist. If not, add them.
+
+2. **Run regression tests before committing** - Always run `npm test` to ensure existing functionality isn't broken.
+
+3. **Tests should not change for refactors** - If you're changing implementation without changing behavior, existing tests should still pass. If tests break on a refactor, the refactor changed behavior.
+
+4. **New features = new tests** - When adding a new endpoint, service, or utility:
+   - Add unit tests for the new code
+   - Add integration tests if it involves multiple components
+
+5. **Test commands:**
+   ```bash
+   npm test              # Run all tests once
+   npm run test:watch    # Watch mode during development
+   npm run test:coverage # Generate coverage report
+   ```
+
+### What to Test
+
+| Priority | What | Why |
+|----------|------|-----|
+| High | Auth middleware | Security-critical |
+| High | Payment/webhook handling | Money involved |
+| High | Credit deduction logic | Money involved |
+| Medium | API endpoints | Core functionality |
+| Medium | Utility functions | Reused everywhere |
+| Low | Simple CRUD | Low risk |
+
+### Test Structure
 
 ```typescript
-// Simple test structure when needed
-describe('credit system', () => {
-  it('should decrement credits on successful tailor', async () => {
-    // arrange, act, assert
+describe('feature name', () => {
+  it('should do expected behavior', async () => {
+    // Arrange - set up test data
+    // Act - call the function/endpoint
+    // Assert - verify the result
   });
 
-  it('should reject when credits are 0', async () => {
+  it('should handle error case', async () => {
     // ...
   });
 });
