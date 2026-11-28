@@ -35,18 +35,18 @@ interface User {
   avatarUrl: string | null;
   plan: Plan;
   tailorsUsedThisMonth: number;
-  tailorLimit: number; // 3 for free, null-equivalent unlimited for pro is 0? see note
+  tailorLimit: number; // 3; plan === 'pro' means unlimited on the client
   createdAt?: string;
 }
 
-// tailorLimit is 3 for free users. For pro users it is also 3 but the client
-// treats plan === 'pro' as unlimited.
+// tailorLimit is 3 for free users. The client treats plan === 'pro' as
+// unlimited.
 
 interface TailorResult {
   id: string;
   scoreBefore: number; // 0-100
   scoreAfter: number; // 0-100
-  tailoredResume: string; // markdown
+  tailoredLatex: string; // full compilable LaTeX document
   suggestions: string[];
   createdAt: string;
 }
@@ -57,7 +57,8 @@ interface HistoryItem {
   jobDescription: string;
   scoreBefore: number | null;
   scoreAfter: number | null;
-  resultMarkdown: string | null;
+  sourceLatex: string | null;
+  tailoredLatex: string | null;
   suggestions: string[] | null;
   createdAt: string;
 }
@@ -122,17 +123,31 @@ Auth optional. Clears the `token` cookie. Returns `{ ok: true }`.
 
 Auth required. `multipart/form-data`:
 
-- `resume`: PDF or DOCX, max 10 MB, required.
+- `resume`: LaTeX `.tex` file, max 2 MB, required. Must be UTF-8 text and
+  contain `\documentclass`, `\begin{document}`, and `\end{document}`.
 - `jobDescription`: string, required, 20-20,000 characters.
 
-Pipeline: validate file -> extract text -> reject empty/scanned PDF -> check
-monthly limit -> call the AI service -> validate model JSON -> persist -> return.
+Pipeline: validate file -> read UTF-8 LaTeX -> check monthly limit -> call the
+AI service -> validate the returned LaTeX -> persist -> return.
+
+The AI must return the **full compilable document**, preserving the preamble,
+packages, custom commands, section order that still makes sense, and every
+claim in the original. It may reword, reorder, and re-emphasize content to match
+the posting, but must never invent employers, dates, degrees, metrics, or
+experience. The response must not contain Markdown fences.
 
 Response 200: `TailorResult`.
 
 Errors: `400` missing/invalid file or description, `401` unauthenticated,
 `403` monthly limit reached (`Free plan limit reached (3/month). Upgrade to Pro
-for unlimited.`), `413` file too large, `502` AI provider failure.
+for unlimited.`), `413` file too large, `502` AI provider failure or invalid
+LaTeX returned by the model.
+
+### `GET /api/resume/history`
+
+Auth required. Query `?limit=50` (default 50, max 100). Returns
+`{ history: HistoryItem[] }`, newest first, scoped to the user. Includes both
+the original and tailored LaTeX so a run can be reopened and downloaded.
 
 ### `GET /api/resume/history`
 
@@ -190,8 +205,8 @@ MOCK_EXTERNALS=true
 Enabled only when `NODE_ENV !== 'production'`. When on:
 
 - `POST /api/auth/dev` is available.
-- The AI service returns deterministic mock output with plausible scores and
-  markdown; no OpenAI call.
+- The AI service returns deterministic mock LaTeX (the original document plus a
+  clearly marked demo tailoring block) and plausible scores; no OpenAI call.
 - Checkout immediately upgrades the user to Pro in the local database (there is
   no real webhook) and returns
   `${CLIENT_URL}/pricing?mock_checkout=success`; the portal returns
