@@ -20,7 +20,7 @@ const AUTH_ERRORS: Record<string, string> = {
 
 function GoogleMark() {
   return (
-    <svg viewBox="0 0 24 24" className="size-[1.125rem]" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="size-4" aria-hidden="true">
       <path
         fill="#4285F4"
         d="M23.52 12.27c0-.85-.08-1.67-.22-2.45H12v4.64h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.58-5.17 3.58-8.81Z"
@@ -79,29 +79,30 @@ export function LoginPage() {
     (queryError ? (AUTH_ERRORS[queryError] ?? 'Sign-in didn’t complete. Try again.') : null)
 
   return (
-    <div className={cn(SPACING.page, 'flex justify-center pb-20 pt-10 sm:pt-16')}>
-      <div className="w-full max-w-[27rem]">
-        <div className="sheet p-6 sm:p-8">
-          <h1 className="font-serif text-[2.25rem] leading-[1.02] tracking-[-0.025em] text-ink">
-            Sign in to tailor.
+    <div className={cn(SPACING.page, 'flex justify-center pb-16 pt-10 sm:pt-16')}>
+      <div className="w-full max-w-[380px]">
+        <div className="panel p-5 sm:p-6">
+          <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.03em] text-ink">
+            Sign in
           </h1>
-          <p className="mt-3 text-[0.875rem] leading-6 text-muted">
-            Your resume, drafts, and scores stay tied to the account you apply with.
+          <p className="mt-2 text-[12.5px] leading-5 text-muted">
+            Your LaTeX files, tailored drafts, and scores stay tied to the account you sign in
+            with.
           </p>
 
           {errorText ? (
-            <Alert tone="error" className="mt-5">
+            <Alert tone="error" className="mt-4">
               {errorText}
             </Alert>
           ) : null}
 
           {sessionError && !errorText ? (
-            <Alert tone="info" className="mt-5">
+            <Alert tone="info" className="mt-4">
               {sessionError}
             </Alert>
           ) : null}
 
-          <div className="mt-6">
+          <div className="mt-5">
             {mockMode || demoLoginEnabled ? (
               <>
                 <Button
@@ -110,12 +111,12 @@ export function LoginPage() {
                   loading={signingIn}
                   onClick={handleDemoLogin}
                 >
-                  {!signingIn ? <UserRound className="size-4" aria-hidden="true" /> : null}
+                  {!signingIn ? <UserRound className="size-3.5" aria-hidden="true" /> : null}
                   Continue with the demo account
                 </Button>
-                <p className="mt-3 text-[0.75rem] leading-5 text-muted">
+                <p className="mt-2.5 text-[11.5px] leading-5 text-muted">
                   {mockMode
-                    ? 'Demo mode is on. This skips Google and loads sample data stored in this browser. No backend is required.'
+                    ? 'Demo mode is on. This skips Google and keeps sample data in this browser.'
                     : 'Demo mode is on. This signs in to the local server’s demo account. Google credentials are not required.'}
                 </p>
               </>
@@ -125,15 +126,16 @@ export function LoginPage() {
                   <GoogleMark />
                   Continue with Google
                 </a>
-                <p className="mt-3 text-[0.75rem] leading-5 text-muted">
-                  You’ll return here after Google confirms your account. No password to remember.
+                <p className="mt-2.5 text-[11.5px] leading-5 text-muted">
+                  You’ll come back here after Google confirms your account. No password to
+                  remember.
                 </p>
               </>
             )}
           </div>
 
-          <div className="mt-6 border-t border-line pt-4">
-            <p className="text-[0.75rem] leading-5 text-muted">
+          <div className="mt-5 border-t border-line pt-3.5">
+            <p className="text-[11.5px] leading-5 text-muted">
               Free plan: 3 tailors a month, no card required. Need more?{' '}
               <Link
                 to="/pricing"
@@ -146,8 +148,8 @@ export function LoginPage() {
           </div>
         </div>
 
-        <p className="mt-5 text-center text-[0.8125rem] text-muted">
-          <Link to="/" className="hover:text-ink">
+        <p className="mt-4 text-center text-[12px] text-muted">
+          <Link to="/" className="transition-colors hover:text-ink">
             Back to the home page
           </Link>
         </p>

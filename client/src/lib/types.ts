@@ -15,7 +15,7 @@ export interface TailorResult {
   id: string
   scoreBefore: number
   scoreAfter: number
-  tailoredResume: string
+  tailoredLatex: string
   suggestions: string[]
   createdAt: string
 }
@@ -26,7 +26,8 @@ export interface HistoryItem {
   jobDescription: string
   scoreBefore: number | null
   scoreAfter: number | null
-  resultMarkdown: string | null
+  sourceLatex: string | null
+  tailoredLatex: string | null
   suggestions: string[] | null
   createdAt: string
 }

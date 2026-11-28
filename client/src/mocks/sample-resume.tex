@@ -1,0 +1,108 @@
+% Alex Rivera — product designer
+% Sample LaTeX resume for the demo. Compiles with pdflatex.
+\documentclass[10pt,letterpaper]{article}
+
+\usepackage[margin=0.7in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+
+\titleformat{\section}
+  {\large\bfseries}
+  {}{0em}{}[\vspace{-0.6em}\rule{\textwidth}{0.4pt}]
+\titlespacing*{\section}{0pt}{1.1em}{0.45em}
+
+\setlist[itemize]{leftmargin=1.25em,itemsep=0.2em,topsep=0.25em,parsep=0pt}
+
+\newcommand{\entry}[2]{%
+  \textbf{#1}\hfill{\small #2}\par
+}
+\newcommand{\subentry}[1]{%
+  {\small\itshape #1}\par\vspace{0.15em}
+}
+
+\begin{document}
+
+{\LARGE\bfseries Alex Rivera}\par
+\vspace{0.2em}
+{\small Product Designer \textperiodcentered{} Lisbon, Portugal}\par
+{\small
+  \href{mailto:alex.rivera@example.com}{alex.rivera@example.com} \textperiodcentered{}
+  \href{https://linkedin.com/in/alexrivera}{linkedin.com/in/alexrivera} \textperiodcentered{}
+  \href{https://alexrivera.example.com}{alexrivera.example.com}
+}\par
+
+\section*{Summary}
+
+Product designer with eight years building B2B and consumer products, from the first
+research question to the shipped interface. Comfortable owning a product area,
+running discovery, and working directly with engineering on the details that decide
+whether a release feels finished.
+
+\section*{Experience}
+
+\entry{Northwind Labs --- Senior Product Designer}{2021--Present}
+\subentry{B2B analytics platform for operations teams}
+\begin{itemize}
+  \item Led design for activation and onboarding across web and mobile, working with
+        product and engineering from discovery through release.
+  \item Built and documented a 40-component design system now used by three product
+        teams, cutting new-screen design time roughly in half.
+  \item Ran quarterly research rounds with trial and churned customers; findings
+        reshaped the pricing page and the first-run checklist.
+  \item Partnered with data on funnel instrumentation, then used the results to
+        prioritise the next quarter's roadmap.
+\end{itemize}
+
+\entry{Fieldnote --- Product Designer}{2018--2021}
+\subentry{Reporting tools for field operations}
+\begin{itemize}
+  \item Designed the core reporting workflow used daily by operations teams, from
+        early prototypes to a shipped, accessible interface.
+  \item Introduced usability testing into the release cycle, with sessions every other
+        week and findings tracked alongside engineering work.
+  \item Worked with support to turn recurring complaints into a prioritised backlog of
+        interface fixes.
+\end{itemize}
+
+\entry{Studio Meridian --- Designer}{2016--2018}
+\subentry{Product and brand work for early-stage clients}
+\begin{itemize}
+  \item Designed marketing sites and product interfaces for early-stage clients,
+        often as the only designer on the engagement.
+  \item Created the studio's first shared component library, reducing handoff rework
+        between design and development.
+\end{itemize}
+
+\section*{Selected Work}
+
+\entry{Northwind Activation Rebuild}{2024}
+\begin{itemize}
+  \item Rebuilt the first-run experience around three setup tasks; completion rose
+        from 38\% to 61\% over two quarters.
+  \item Wrote the interaction spec and reviewed implementation, including empty,
+        loading, and error states.
+\end{itemize}
+
+\section*{Skills}
+
+\begin{itemize}
+  \item \textbf{Design:} product discovery, interaction design, design systems,
+        prototyping, accessibility (WCAG 2.2 AA)
+  \item \textbf{Research:} moderated interviews, usability testing, survey design,
+        synthesis
+  \item \textbf{Tools:} Figma, FigJam, Maze, Amplitude, Linear, Git
+  \item \textbf{Collaboration:} cross-functional planning, design critique, mentoring
+\end{itemize}
+
+\section*{Education}
+
+\entry{BA, Communication Design --- University of Lisbon}{2016}
+
+\end{document}

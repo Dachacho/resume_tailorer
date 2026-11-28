@@ -12,9 +12,9 @@ export function Spinner({ className, label }: { className?: string; label?: stri
 
 export function PageLoader({ label = 'Loading' }: { label?: string }) {
   return (
-    <div className="flex min-h-[60svh] flex-col items-center justify-center gap-4" role="status">
-      <Loader2 className="size-6 animate-spin text-accent" aria-hidden="true" />
-      <p className="text-sm text-muted">{label}</p>
+    <div className="flex min-h-[52svh] flex-col items-center justify-center gap-3" role="status">
+      <Loader2 className="size-5 animate-spin text-muted" aria-hidden="true" />
+      <p className="text-[12.5px] text-muted">{label}</p>
     </div>
   )
 }

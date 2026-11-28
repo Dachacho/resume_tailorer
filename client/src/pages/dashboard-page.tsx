@@ -5,8 +5,6 @@ import {
   ArrowUpRight,
   Check,
   CheckCircle2,
-  Copy,
-  Download,
   History,
   LockKeyhole,
   RotateCcw,
@@ -14,8 +12,8 @@ import {
 import { useAuth } from '../context/auth'
 import { usePageTitle } from '../hooks/use-page-title'
 import { FileDrop } from '../components/file-drop'
-import { MarkdownDocument } from '../components/markdown-document'
-import { ScoreLedger } from '../components/score-ledger'
+import { LatexViewer } from '../components/latex-viewer'
+import { ScorePanel } from '../components/score-panel'
 import { UsageMeter } from '../components/usage-meter'
 import { Alert } from '../components/ui/alert'
 import { Button } from '../components/ui/button'
@@ -24,21 +22,22 @@ import { PageHeader } from '../components/ui/page-header'
 import { tailorResume } from '../lib/api'
 import { errorMessage, isApiError } from '../lib/api-error'
 import { cn } from '../lib/cn'
-import { copyText, downloadMarkdown, markdownFilename } from '../lib/files'
-import { formatDateTime } from '../lib/format'
+import { formatDateTime, lineCount } from '../lib/format'
 import { SPACING } from '../lib/motion'
-import { validateResumeFile } from '../lib/upload'
 import type { TailorResult } from '../lib/types'
+import { inspectLatexFile } from '../lib/upload'
 
 const MIN_DESCRIPTION = 20
 const MAX_DESCRIPTION = 20_000
 
 export function DashboardPage() {
-  const { user, refreshUser } = useAuth()
-  usePageTitle('Tailor a resume')
+  const { user, refreshUser, mockMode } = useAuth()
+  usePageTitle('New tailor')
 
   const [file, setFile] = useState<File | null>(null)
+  const [sourceLatex, setSourceLatex] = useState<string | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
+  const [checkingFile, setCheckingFile] = useState(false)
   const [jobDescription, setJobDescription] = useState('')
   const [descriptionError, setDescriptionError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -46,16 +45,14 @@ export function DashboardPage() {
   const [limitReached, setLimitReached] = useState(false)
   const [result, setResult] = useState<TailorResult | null>(null)
   const [sourceFilename, setSourceFilename] = useState<string | null>(null)
-  const [copyState, setCopyState] = useState<'idle' | 'copied'>('idle')
-  const [actionError, setActionError] = useState<string | null>(null)
 
   const resultHeadingRef = useRef<HTMLHeadingElement>(null)
   const descriptionRef = useRef<HTMLTextAreaElement>(null)
-  const copyTimer = useRef<number | null>(null)
+  const fileCheckRef = useRef(0)
 
   useEffect(() => {
     return () => {
-      if (copyTimer.current) window.clearTimeout(copyTimer.current)
+      fileCheckRef.current += 1
     }
   }, [])
 
@@ -66,26 +63,57 @@ export function DashboardPage() {
   if (!user) return null
 
   const remaining =
-    user.plan === 'pro'
-      ? Number.POSITIVE_INFINITY
-      : Math.max(user.tailorLimit - user.tailorsUsedThisMonth, 0)
+    user.plan === 'pro' ? Number.POSITIVE_INFINITY : Math.max(user.tailorLimit - user.tailorsUsedThisMonth, 0)
   const atLimit = user.plan === 'free' && (limitReached || remaining === 0)
 
-  function handleFile(nextFile: File | null) {
+  async function handleFile(nextFile: File | null) {
     setApiError(null)
     if (!nextFile) {
+      fileCheckRef.current += 1
       setFile(null)
+      setSourceLatex(null)
       setFileError(null)
+      setCheckingFile(false)
       return
     }
-    const validationError = validateResumeFile(nextFile)
-    if (validationError) {
-      setFile(null)
-      setFileError(validationError)
-      return
-    }
-    setFile(nextFile)
+
+    const checkId = fileCheckRef.current + 1
+    fileCheckRef.current = checkId
+    setCheckingFile(true)
     setFileError(null)
+
+    const inspection = await inspectLatexFile(nextFile)
+    if (checkId !== fileCheckRef.current) return
+
+    setCheckingFile(false)
+    if (inspection.error) {
+      setFile(null)
+      setSourceLatex(null)
+      setFileError(inspection.error)
+      return
+    }
+
+    setFile(nextFile)
+    setSourceLatex(inspection.text)
+    setFileError(null)
+  }
+
+  async function handleLoadSample() {
+    if (!import.meta.env.DEV || import.meta.env.VITE_MOCK_API !== 'true') return
+    setApiError(null)
+    setCheckingFile(true)
+    try {
+      const { default: sampleLatex } = await import('../mocks/sample-resume.tex?raw')
+      const sampleFile = new File([sampleLatex], 'alex-rivera.tex', { type: 'text/x-tex' })
+      fileCheckRef.current += 1
+      setFile(sampleFile)
+      setSourceLatex(sampleLatex)
+      setFileError(null)
+    } catch {
+      setFileError('The sample file could not be loaded. Choose a .tex from disk instead.')
+    } finally {
+      setCheckingFile(false)
+    }
   }
 
   function handleDescriptionChange(value: string) {
@@ -96,8 +124,8 @@ export function DashboardPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!file) {
-      setFileError('Choose a PDF or DOCX resume before tailoring.')
+    if (!file || !sourceLatex) {
+      setFileError('Choose a .tex resume before tailoring.')
       document.getElementById('resume-file')?.focus()
       return
     }
@@ -118,13 +146,11 @@ export function DashboardPage() {
     setApiError(null)
     setFileError(null)
     setDescriptionError(null)
-    setActionError(null)
 
     try {
       const nextResult = await tailorResume(file, trimmed)
       setResult(nextResult)
       setSourceFilename(file.name)
-      setCopyState('idle')
       void refreshUser().catch(() => undefined)
     } catch (error) {
       if (isApiError(error) && error.status === 403) {
@@ -142,110 +168,67 @@ export function DashboardPage() {
     }
   }
 
-  async function handleCopy() {
-    if (!result) return
-    setActionError(null)
-    try {
-      await copyText(result.tailoredResume)
-      setCopyState('copied')
-      if (copyTimer.current) window.clearTimeout(copyTimer.current)
-      copyTimer.current = window.setTimeout(() => setCopyState('idle'), 2200)
-    } catch {
-      setActionError('Copy didn’t work in this browser. Select the draft and copy it manually.')
-    }
-  }
-
-  function handleDownload() {
-    if (!result) return
-    setActionError(null)
-    try {
-      downloadMarkdown(result.tailoredResume, markdownFilename(sourceFilename))
-    } catch {
-      setActionError('The download couldn’t start. Try again, or copy the markdown instead.')
-    }
-  }
-
   function handleReset() {
     setResult(null)
     setSourceFilename(null)
     setFile(null)
+    setSourceLatex(null)
     setFileError(null)
     setJobDescription('')
     setDescriptionError(null)
     setApiError(null)
-    setActionError(null)
-    setCopyState('idle')
     requestAnimationFrame(() => document.getElementById('resume-file')?.focus())
   }
 
   return (
-    <div className={cn(SPACING.page, 'pb-8 pt-10 sm:pt-14')}>
+    <div className={cn(SPACING.page, 'pb-12 pt-8 sm:pt-10')}>
       {result ? (
         <div>
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
-            <div>
-              <p className="flex items-center gap-1.5 text-[0.8125rem] font-medium text-success">
-                <CheckCircle2 className="size-4" aria-hidden="true" />
-                Tailored draft ready
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-[11.5px] font-medium text-success">
+                <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                Tailored
               </p>
               <h1
                 ref={resultHeadingRef}
                 tabIndex={-1}
-                className="mt-2 max-w-[26ch] text-balance font-serif text-[clamp(2rem,4.5vw,2.875rem)] leading-[1.02] tracking-[-0.025em] text-ink focus:outline-none"
+                className="mt-1 truncate text-[22px] font-semibold leading-tight tracking-[-0.025em] text-ink sm:text-[26px]"
               >
-                Your resume, written for this role.
+                {sourceFilename ?? 'Tailored resume'}
               </h1>
-              <p className="mt-2.5 text-[0.8125rem] text-muted">
-                {sourceFilename ?? 'Resume'} · {formatDateTime(result.createdAt)}
+              <p className="mt-1 text-[12px] text-muted">
+                {formatDateTime(result.createdAt)} · {lineCount(result.tailoredLatex)} lines
               </p>
             </div>
-
-            <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={handleCopy}>
-                {copyState === 'copied' ? (
-                  <Check className="size-4 text-success" aria-hidden="true" />
-                ) : (
-                  <Copy className="size-4" aria-hidden="true" />
-                )}
-                {copyState === 'copied' ? 'Copied' : 'Copy markdown'}
-              </Button>
-              <Button variant="secondary" onClick={handleDownload}>
-                <Download className="size-4" aria-hidden="true" />
-                Download .md
-              </Button>
-              <Button onClick={handleReset} className="w-full sm:w-auto">
-                <RotateCcw className="size-4" aria-hidden="true" />
-                Tailor another
-              </Button>
-            </div>
+            <Button variant="secondary" onClick={handleReset} className="shrink-0 self-start">
+              <RotateCcw className="size-3.5" aria-hidden="true" />
+              Tailor another
+            </Button>
           </div>
 
-          <span role="status" className="sr-only">
-            {copyState === 'copied' ? 'Tailored resume copied to clipboard.' : ''}
-          </span>
+          <div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
+            <LatexViewer
+              sourceLatex={sourceLatex}
+              tailoredLatex={result.tailoredLatex}
+              filename={sourceFilename}
+            />
 
-          {actionError ? (
-            <Alert tone="error" className="mt-5">
-              {actionError}
-            </Alert>
-          ) : null}
-
-          <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-            <aside className="order-first grid content-start gap-5 lg:order-last">
-              <div className="sheet p-5">
-                <ScoreLedger before={result.scoreBefore} after={result.scoreAfter} />
+            <aside className="grid gap-4">
+              <div className="panel p-3.5">
+                <ScorePanel before={result.scoreBefore} after={result.scoreAfter} />
               </div>
 
               {result.suggestions.length > 0 ? (
-                <div className="sheet p-5">
-                  <h2 className="text-[0.9375rem] font-medium text-ink">What changed</h2>
-                  <ul className="mt-3 grid gap-2.5">
+                <div className="panel p-3.5">
+                  <h2 className="text-[12px] font-medium text-ink">What changed</h2>
+                  <ul className="mt-2.5 grid gap-2">
                     {result.suggestions.map((suggestion) => (
                       <li
                         key={suggestion}
-                        className="flex items-start gap-2 text-[0.8125rem] leading-6 text-muted"
+                        className="flex items-start gap-2 text-[12px] leading-5 text-muted"
                       >
-                        <Check className="mt-1 size-3.5 shrink-0 text-success" aria-hidden="true" />
+                        <Check className="mt-0.5 size-3 shrink-0 text-success" aria-hidden="true" />
                         <span>{suggestion}</span>
                       </li>
                     ))}
@@ -253,94 +236,53 @@ export function DashboardPage() {
                 </div>
               ) : null}
 
-              <div
-                className={cn(
-                  'rounded-2xl border p-5',
-                  atLimit
-                    ? 'border-accent/30 bg-accent-soft'
-                    : 'border-line bg-surface-2/60',
-                )}
-              >
+              <div className="panel p-3.5">
                 <UsageMeter user={user} />
-                <div className="mt-3 border-t border-line/80 pt-3">
-                  {user.plan === 'pro' ? (
-                    <Link
-                      to="/pricing"
-                      className="inline-flex items-center gap-1 text-[0.8125rem] font-medium text-ink hover:text-accent"
-                    >
-                      Manage subscription
-                      <ArrowUpRight className="size-3.5" aria-hidden="true" />
-                    </Link>
-                  ) : atLimit ? (
-                    <Link
-                      to="/pricing"
-                      className="inline-flex items-center gap-1 text-[0.8125rem] font-medium text-accent hover:underline"
-                    >
-                      Upgrade for unlimited passes
-                      <ArrowUpRight className="size-3.5" aria-hidden="true" />
-                    </Link>
-                  ) : (
-                    <Link
-                      to="/pricing"
-                      className="inline-flex items-center gap-1 text-[0.8125rem] font-medium text-ink hover:text-accent"
-                    >
-                      See what Pro adds
-                      <ArrowUpRight className="size-3.5" aria-hidden="true" />
-                    </Link>
-                  )}
+                <div className="mt-3 border-t border-line pt-2.5">
+                  <Link
+                    to="/pricing"
+                    className="inline-flex items-center gap-1 text-[12px] font-medium text-ink hover:text-accent-text"
+                  >
+                    {user.plan === 'pro'
+                      ? 'Manage subscription'
+                      : atLimit
+                        ? 'Upgrade for unlimited'
+                        : 'See what Pro adds'}
+                    <ArrowUpRight className="size-3" aria-hidden="true" />
+                  </Link>
                 </div>
               </div>
             </aside>
-
-            <div className="sheet min-w-0 p-5 sm:p-8">
-              <div className="flex items-center justify-between gap-4 border-b border-line pb-3">
-                <h2 className="text-[0.9375rem] font-medium text-ink">Tailored resume</h2>
-                <span className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[0.6875rem] text-muted">
-                  Markdown
-                </span>
-              </div>
-              <MarkdownDocument markdown={result.tailoredResume} className="mt-6" />
-            </div>
           </div>
         </div>
       ) : (
         <div>
           <PageHeader
-            title="Tailor a resume"
-            description="Upload the resume you use now and paste the posting. The draft keeps your experience and changes how it is framed."
+            title="New tailor"
+            description="Upload the LaTeX resume you maintain and paste the posting. You get the same document, reordered and reworded for that role, with every fact intact."
             actions={
-              <div className="flex items-center gap-2">
-                <Link to="/history" className={buttonStyles('secondary', 'sm')}>
-                  <History className="size-4" aria-hidden="true" />
-                  History
-                </Link>
-              </div>
+              <Link to="/history" className={buttonStyles('secondary', 'md')}>
+                <History className="size-3.5" aria-hidden="true" />
+                History
+              </Link>
             }
           />
 
-          <div className="mt-6 rounded-xl border border-line bg-surface-2/60 px-4 py-3 sm:hidden">
-            <UsageMeter user={user} />
-          </div>
-
-          <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-start">
-            <div className="max-w-3xl">
-              <div className="mb-4 hidden sm:block lg:hidden">
-                <UsageMeter user={user} className="max-w-xs" />
-              </div>
-
+          <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start">
+            <div className="min-w-0">
               {atLimit ? (
-                <div className="sheet p-6 sm:p-8">
-                  <span className="flex size-11 items-center justify-center rounded-full border border-accent/30 bg-accent-soft text-accent">
-                    <LockKeyhole className="size-5" aria-hidden="true" />
+                <div className="panel p-6">
+                  <span className="flex size-8 items-center justify-center rounded-md border border-line bg-surface-2 text-muted">
+                    <LockKeyhole className="size-4" aria-hidden="true" />
                   </span>
-                  <h2 className="mt-4 font-serif text-[1.75rem] leading-tight tracking-[-0.02em] text-ink">
-                    You’ve used all three free tailors this month.
+                  <h2 className="mt-3 text-[18px] font-semibold tracking-[-0.02em] text-ink">
+                    You&rsquo;ve used all three free tailors this month.
                   </h2>
-                  <p className="mt-2 max-w-[48ch] text-[0.9375rem] leading-7 text-muted">
-                    They reset on the 1st. Pro removes the monthly cap and keeps your history in
-                    one place.
+                  <p className="mt-1.5 max-w-[52ch] text-[13px] leading-6 text-muted">
+                    They reset on the 1st. Pro removes the monthly cap and keeps every run in one
+                    place.
                   </p>
-                  <div className="mt-6 flex flex-wrap gap-3">
+                  <div className="mt-5 flex flex-wrap gap-2">
                     <Link to="/pricing" className={buttonStyles('primary', 'md')}>
                       See Pro
                     </Link>
@@ -350,121 +292,136 @@ export function DashboardPage() {
                   </div>
                 </div>
               ) : (
-              <form onSubmit={handleSubmit} noValidate className="sheet p-5 sm:p-7">
-                {apiError ? (
-                  <Alert tone="error" title="That pass didn’t go through" className="mb-6">
-                    {apiError}
-                  </Alert>
-                ) : null}
+                <form onSubmit={handleSubmit} noValidate className="panel p-4 sm:p-5">
+                  {apiError ? (
+                    <Alert tone="error" title="That pass didn’t go through" className="mb-5">
+                      {apiError}
+                    </Alert>
+                  ) : null}
 
-                <fieldset disabled={submitting} className="m-0 min-w-0 border-0 p-0">
-                  <div>
-                    <div className="flex items-baseline justify-between gap-3">
-                      <h2 className="text-[0.9375rem] font-medium text-ink">
-                        <span className="mr-2 font-serif text-muted" aria-hidden="true">
-                          01
-                        </span>
-                        Resume
-                      </h2>
-                      <span className="text-[0.75rem] text-muted">PDF or DOCX · 10 MB max</span>
+                  <fieldset disabled={submitting || checkingFile} className="m-0 min-w-0 border-0 p-0">
+                    <div>
+                      <div className="flex items-baseline justify-between gap-3">
+                        <h2 className="text-[12.5px] font-medium text-ink">Resume</h2>
+                        <span className="text-[11.5px] text-muted">.tex · 2 MB max</span>
+                      </div>
+                      <div className="mt-2.5">
+                        <FileDrop
+                          id="resume-file"
+                          file={file}
+                          onFile={handleFile}
+                          error={fileError}
+                          disabled={submitting}
+                          busy={checkingFile}
+                          detail={sourceLatex ? `${lineCount(sourceLatex)} lines` : null}
+                        />
+                      </div>
+                      {mockMode ? (
+                        <button
+                          type="button"
+                          onClick={handleLoadSample}
+                          disabled={checkingFile}
+                          className="mt-2 text-[11.5px] text-muted underline decoration-line-strong underline-offset-2 transition-colors hover:text-ink disabled:opacity-50"
+                        >
+                          Use the sample .tex
+                        </button>
+                      ) : null}
                     </div>
-                    <div className="mt-3">
-                      <FileDrop
-                        id="resume-file"
-                        file={file}
-                        onFile={handleFile}
-                        error={fileError}
-                        disabled={submitting}
+
+                    <div className="mt-5 border-t border-line pt-5">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <label htmlFor="job-description" className="text-[12.5px] font-medium text-ink">
+                          Job description
+                        </label>
+                        <span className="text-[11px] tabular-nums text-muted">
+                          {jobDescription.length.toLocaleString()} / 20,000
+                        </span>
+                      </div>
+                      <textarea
+                        ref={descriptionRef}
+                        id="job-description"
+                        value={jobDescription}
+                        onChange={(event) => handleDescriptionChange(event.target.value)}
+                        rows={8}
+                        placeholder="Paste the posting here. Responsibilities, requirements, and the language the company keeps using."
+                        aria-describedby={
+                          descriptionError
+                            ? 'job-description-hint job-description-error'
+                            : 'job-description-hint'
+                        }
+                        aria-invalid={descriptionError ? true : undefined}
+                        className={cn(
+                          'field-input scroll-thin mt-2.5 min-h-40 resize-y',
+                          descriptionError && 'border-danger/60',
+                        )}
                       />
-                    </div>
-                  </div>
-
-                  <div className="mt-7 border-t border-line pt-6">
-                    <div className="flex items-baseline justify-between gap-3">
-                      <label
-                        htmlFor="job-description"
-                        className="text-[0.9375rem] font-medium text-ink"
-                      >
-                        <span className="mr-2 font-serif text-muted" aria-hidden="true">
-                          02
-                        </span>
-                        Job description
-                      </label>
-                      <span className="text-[0.75rem] tabular-nums text-muted">
-                        {jobDescription.length.toLocaleString()} / 20,000
-                      </span>
-                    </div>
-                    <textarea
-                      ref={descriptionRef}
-                      id="job-description"
-                      value={jobDescription}
-                      onChange={(event) => handleDescriptionChange(event.target.value)}
-                      rows={9}
-                      placeholder="Paste the posting here — responsibilities, requirements, and the language the company uses."
-                      aria-describedby={
-                        descriptionError
-                          ? 'job-description-hint job-description-error'
-                          : 'job-description-hint'
-                      }
-                      aria-invalid={descriptionError ? true : undefined}
-                      className={cn('field-input mt-3 min-h-44 resize-y', descriptionError && 'border-danger/60')}
-                    />
-                    {descriptionError ? (
-                      <p
-                        id="job-description-error"
-                        role="alert"
-                        className="mt-2 text-[0.8125rem] leading-5 text-danger"
-                      >
-                        {descriptionError}
+                      {descriptionError ? (
+                        <p
+                          id="job-description-error"
+                          role="alert"
+                          className="mt-2 text-[12px] leading-5 text-danger"
+                        >
+                          {descriptionError}
+                        </p>
+                      ) : null}
+                      <p id="job-description-hint" className="field-hint mt-2">
+                        At least 20 characters. The full posting gives the model more to work with.
                       </p>
-                    ) : null}
-                    <p id="job-description-hint" className="field-hint mt-2">
-                      Paste the whole posting, at least 20 characters. More context gives the model
-                      more to work with.
-                    </p>
-                  </div>
+                    </div>
 
-                  <div className="mt-7 flex flex-col gap-3 border-t border-line pt-6 sm:flex-row sm:items-center sm:justify-between">
-                    <p className="text-[0.75rem] leading-5 text-muted">
-                      {user.plan === 'pro'
-                        ? 'Pro plan · unlimited tailors.'
-                        : remaining === 1
-                          ? 'This is your last free tailor this month.'
-                          : `This pass uses one of your ${remaining} free tailors this month.`}
-                    </p>
-                    <Button type="submit" loading={submitting} size="lg" className="sm:min-w-52">
-                      {submitting ? 'Tailoring your resume…' : 'Tailor my resume'}
-                    </Button>
-                  </div>
-                </fieldset>
+                    <div className="mt-5 flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
+                      <p className="text-[11.5px] leading-5 text-muted">
+                        {user.plan === 'pro'
+                          ? 'Pro plan. Unlimited tailors.'
+                          : remaining === 1
+                            ? 'This is your last free tailor this month.'
+                            : `${remaining} free tailors left this month.`}
+                      </p>
+                      <Button
+                        type="submit"
+                        loading={submitting}
+                        disabled={checkingFile}
+                        size="lg"
+                        className="sm:min-w-44"
+                      >
+                        {submitting ? 'Tailoring…' : 'Tailor resume'}
+                      </Button>
+                    </div>
+                  </fieldset>
 
-                <p role="status" className="sr-only">
-                  {submitting
-                    ? 'Tailoring in progress. Reading the resume, matching keywords, and rewriting bullets.'
-                    : ''}
-                </p>
-              </form>
+                  <p role="status" className="sr-only">
+                    {submitting
+                      ? 'Tailoring in progress. Reading the LaTeX, matching the posting, and rewriting the document.'
+                      : ''}
+                  </p>
+                </form>
               )}
             </div>
 
-            <aside className="hidden lg:sticky lg:top-24 lg:block">
-              <div className="border-t border-line-strong/70 pt-4">
+            <aside className="hidden lg:sticky lg:top-20 lg:block">
+              <div className="panel p-3.5">
                 <UsageMeter user={user} />
               </div>
-              <div className="mt-6 border-t border-line pt-4">
-                <h2 className="text-[0.75rem] font-medium text-ink">Before you paste</h2>
-                <ul className="mt-2.5 grid gap-2.5 text-[0.75rem] leading-5 text-muted">
-                  <li>Include the full requirements list, not just the job title.</li>
-                  <li>
-                    Keep the numbers and results already in your resume; they carry the most weight.
-                  </li>
-                  <li>Tailor one posting at a time. A blended description dilutes the draft.</li>
+              <div className="mt-4 border-t border-line pt-4">
+                <h2 className="text-[12px] font-medium text-ink">What stays fixed</h2>
+                <ul className="mt-2 grid gap-2 text-[11.5px] leading-5 text-muted">
+                  <li>The preamble, packages, and custom commands.</li>
+                  <li>Employers, titles, dates, degrees, and metrics.</li>
+                  <li>The file format: you download a compilable .tex.</li>
+                </ul>
+              </div>
+              <div className="mt-4 border-t border-line pt-4">
+                <h2 className="text-[12px] font-medium text-ink">Before you paste</h2>
+                <ul className="mt-2 grid gap-2 text-[11.5px] leading-5 text-muted">
+                  <li>Include the full requirements list, not just the title.</li>
+                  <li>Keep the numbers already in your resume; they carry weight.</li>
+                  <li>Tailor one posting at a time.</li>
                 </ul>
                 <Link
                   to="/history"
-                  className="mt-4 inline-flex items-center gap-1 text-[0.75rem] font-medium text-ink hover:text-accent"
+                  className="mt-3 inline-flex items-center gap-1 text-[11.5px] font-medium text-ink hover:text-accent-text"
                 >
-                  See past passes
+                  See past tailors
                   <ArrowUpRight className="size-3" aria-hidden="true" />
                 </Link>
               </div>

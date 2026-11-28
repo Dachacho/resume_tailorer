@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 
-const BASE_TITLE = 'Resume Tailorer — a resume written for the job'
+const BASE_TITLE = 'Resume Tailorer — LaTeX resumes, tailored'
 
 export function usePageTitle(title?: string) {
   useEffect(() => {

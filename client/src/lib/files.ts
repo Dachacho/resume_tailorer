@@ -16,8 +16,8 @@ export async function copyText(text: string) {
   if (!copied) throw new Error('Copy is not available in this browser.')
 }
 
-export function downloadMarkdown(markdown: string, filename: string) {
-  const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
+export function downloadText(content: string, filename: string, type: string) {
+  const blob = new Blob([content], { type: `${type};charset=utf-8` })
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
@@ -28,12 +28,16 @@ export function downloadMarkdown(markdown: string, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function markdownFilename(originalName: string | null) {
+export function downloadLatex(latex: string, originalName: string | null) {
+  downloadText(latex, latexFilename(originalName), 'application/x-tex')
+}
+
+export function latexFilename(originalName: string | null) {
   const base = (originalName ?? 'resume')
-    .replace(/\.(pdf|docx)$/i, '')
+    .replace(/\.tex$/i, '')
     .replace(/[^\w\s-]+/g, '')
     .trim()
     .replace(/\s+/g, '-')
     .toLowerCase()
-  return `${base || 'resume'}-tailored.md`
+  return `${base || 'resume'}-tailored.tex`
 }

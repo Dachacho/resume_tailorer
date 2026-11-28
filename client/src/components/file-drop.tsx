@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
-import { FileText, FileUp, X } from 'lucide-react'
+import { FileCode2, Upload, X } from 'lucide-react'
 import { buttonStyles } from './ui/button-styles'
 import { cn } from '../lib/cn'
 import { formatBytes } from '../lib/format'
@@ -12,9 +12,19 @@ interface FileDropProps {
   onFile: (file: File | null) => void
   error?: string | null
   disabled?: boolean
+  detail?: string | null
+  busy?: boolean
 }
 
-export function FileDrop({ id, file, onFile, error, disabled = false }: FileDropProps) {
+export function FileDrop({
+  id,
+  file,
+  onFile,
+  error,
+  disabled = false,
+  detail,
+  busy = false,
+}: FileDropProps) {
   const generatedId = useId()
   const inputId = id ?? generatedId
   const inputRef = useRef<HTMLInputElement>(null)
@@ -57,13 +67,16 @@ export function FileDrop({ id, file, onFile, error, disabled = false }: FileDrop
       />
 
       {file ? (
-        <div className="flex items-center gap-3 rounded-xl border border-line bg-surface p-3.5">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent-soft">
-            <FileText className="size-5 text-accent" aria-hidden="true" />
+        <div className="flex items-center gap-3 rounded-lg border border-line bg-canvas p-2.5">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-line bg-surface-2">
+            <FileCode2 className="size-4 text-muted" aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-ink">{file.name}</p>
-            <p className="text-[0.75rem] text-muted">{formatBytes(file.size)} · ready to tailor</p>
+            <p className="truncate font-mono text-[12.5px] font-medium text-ink">{file.name}</p>
+            <p className="text-[11.5px] text-muted">
+              {detail ? `${detail} · ` : ''}
+              {formatBytes(file.size)}
+            </p>
           </div>
           <button
             type="button"
@@ -78,9 +91,9 @@ export function FileDrop({ id, file, onFile, error, disabled = false }: FileDrop
             onClick={() => onFile(null)}
             disabled={disabled}
             aria-label={`Remove ${file.name}`}
-            className="inline-flex size-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:opacity-50"
+            className="inline-flex size-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:opacity-50"
           >
-            <X className="size-4" aria-hidden="true" />
+            <X className="size-3.5" aria-hidden="true" />
           </button>
         </div>
       ) : (
@@ -96,40 +109,42 @@ export function FileDrop({ id, file, onFile, error, disabled = false }: FileDrop
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
           className={cn(
-            'rounded-xl border border-dashed transition-colors',
-            dragging ? 'border-accent bg-accent-soft' : 'border-line-strong bg-surface',
+            'rounded-lg border border-dashed transition-colors duration-150',
+            dragging ? 'border-accent bg-accent-soft' : 'border-line-strong bg-canvas',
             error && 'border-danger/60',
+            disabled && 'opacity-60',
           )}
         >
           <label
             htmlFor={inputId}
-            className="flex cursor-pointer flex-col items-center gap-3 rounded-xl px-5 py-8 text-center peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-canvas"
+            className="flex cursor-pointer flex-col items-center gap-2 rounded-lg px-4 py-6 text-center peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-canvas peer-disabled:cursor-not-allowed"
           >
             <span
               className={cn(
-                'flex size-11 items-center justify-center rounded-full border transition-colors',
-                dragging
-                  ? 'border-accent/40 bg-surface text-accent'
-                  : 'border-line bg-surface-2 text-muted',
+                'flex size-8 items-center justify-center rounded-md border transition-colors',
+                dragging ? 'border-accent/40 bg-canvas text-accent' : 'border-line bg-surface-2 text-muted',
               )}
             >
-              <FileUp className="size-5" aria-hidden="true" />
+              <Upload className="size-3.5" aria-hidden="true" />
             </span>
             <span className="grid gap-0.5">
-              <span className="text-sm font-medium text-ink">
-                {dragging ? 'Drop to attach your resume' : 'Drop your resume here'}
+              <span className="text-[12.5px] font-medium text-ink">
+                {busy ? 'Checking the LaTeX…' : dragging ? 'Drop to attach your .tex' : 'Drop your .tex here'}
               </span>
-              <span className="text-[0.8125rem] text-muted">
-                or <span className="text-accent underline decoration-accent/40 underline-offset-2">browse files</span>
+              <span className="text-[11.5px] text-muted">
+                or{' '}
+                <span className="text-ink underline decoration-line-strong underline-offset-2">
+                  browse files
+                </span>
               </span>
             </span>
-            <span className="text-[0.6875rem] text-muted">PDF or DOCX, up to 10 MB</span>
+            <span className="text-[11px] text-muted">LaTeX .tex, up to 2 MB</span>
           </label>
         </div>
       )}
 
       {error ? (
-        <p id={errorId} role="alert" className="mt-2 text-[0.8125rem] leading-5 text-danger">
+        <p id={errorId} role="alert" className="mt-2 text-[12px] leading-5 text-danger">
           {error}
         </p>
       ) : null}

@@ -21,10 +21,8 @@ const publicLinks: Array<{ to: string; label: string; end?: boolean }> = [
 
 function navLinkClass({ isActive }: { isActive: boolean }) {
   return cn(
-    'rounded-md py-1 text-[0.875rem] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
-    isActive
-      ? 'font-medium text-ink underline decoration-accent decoration-2 underline-offset-[7px]'
-      : 'text-muted hover:text-ink',
+    'rounded-md px-2.5 py-1.5 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
+    isActive ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:text-ink',
   )
 }
 
@@ -33,19 +31,25 @@ function Footer() {
   const year = new Date().getFullYear()
 
   return (
-    <footer className="mt-24 border-t border-line">
-      <div className={cn(SPACING.page, 'grid gap-10 py-12 sm:grid-cols-[minmax(0,1fr)_auto]')}>
+    <footer className="mt-16 border-t border-line">
+      <div
+        className={cn(
+          SPACING.page,
+          'grid gap-8 py-8 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start',
+        )}
+      >
         <div>
           <Logo />
-          <p className="mt-3 max-w-[42ch] text-[0.875rem] leading-6 text-muted">
-            A resume written for the job in front of you, using the experience you already have.
+          <p className="mt-2.5 max-w-[44ch] text-[12.5px] leading-5 text-muted">
+            LaTeX resumes, tailored to the posting. Your preamble, employers, and dates stay
+            exactly where they are.
           </p>
         </div>
-        <div className="flex flex-wrap items-start gap-x-10 gap-y-4 text-[0.875rem]">
-          <div className="grid gap-2">
+        <div className="flex flex-wrap items-start gap-x-10 gap-y-4 text-[12.5px]">
+          <div className="grid gap-1.5">
             <p className="font-medium text-ink">Product</p>
             <Link to={user ? '/dashboard' : '/login'} className="text-muted hover:text-ink">
-              {user ? 'Dashboard' : 'Sign in'}
+              {user ? 'Tailor a resume' : 'Sign in'}
             </Link>
             {user ? (
               <Link to="/history" className="text-muted hover:text-ink">
@@ -56,27 +60,27 @@ function Footer() {
               Pricing
             </Link>
           </div>
-          <div className="grid gap-2">
-            <p className="font-medium text-ink">Learn</p>
+          <div className="grid gap-1.5">
+            <p className="font-medium text-ink">Details</p>
             <Link to="/#how-it-works" className="text-muted hover:text-ink">
-              How tailoring works
+              How it works
             </Link>
             <Link to="/pricing" className="text-muted hover:text-ink">
-              Free vs Pro
+              Free and Pro
             </Link>
           </div>
         </div>
       </div>
-      <div className="border-t border-line/70">
+      <div className="border-t border-line">
         <div
           className={cn(
             SPACING.page,
-            'flex flex-col gap-1 py-4 text-[0.75rem] text-muted sm:flex-row sm:items-center sm:justify-between',
+            'flex flex-col gap-1 py-3 text-[11.5px] text-muted sm:flex-row sm:items-center sm:justify-between',
           )}
         >
           <p>© {year} Resume Tailorer</p>
           <p>
-            Scores are estimates from the posting, not a recruiter&apos;s decision.
+            Scores estimate fit against a posting, not a hiring decision.
             {mockMode ? ' Demo mode: data stays in this browser.' : ''}
           </p>
         </div>
@@ -102,7 +106,8 @@ export function AppShell() {
     if (location.hash) {
       const target = document.getElementById(location.hash.slice(1))
       if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })
         previousPath.current = location.pathname
         announce()
         return
@@ -120,22 +125,22 @@ export function AppShell() {
     <div className="flex min-h-svh flex-col">
       <a
         href="#main-content"
-        className="sr-only rounded-lg bg-ink px-4 py-2 text-sm font-medium text-canvas focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50"
+        className="sr-only rounded-md bg-ink px-3 py-2 text-[13px] font-medium text-canvas focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50"
       >
         Skip to content
       </a>
 
-      <header className="translucent-chrome sticky top-0 z-40 border-b border-line/80 bg-canvas/85 backdrop-blur-xl">
-        <div className={cn(SPACING.page, 'flex h-16 items-center gap-5')}>
+      <header className="chrome sticky top-0 z-40 border-b border-line bg-canvas/80 backdrop-blur-md">
+        <div className={cn(SPACING.page, 'flex h-14 items-center gap-4')}>
           <Link
             to={user ? '/dashboard' : '/'}
             aria-label="Resume Tailorer home"
-            className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-4 focus-visible:ring-offset-canvas"
+            className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-4 focus-visible:ring-offset-canvas"
           >
             <Logo />
           </Link>
 
-          <nav aria-label="Main" className="hidden items-center gap-6 md:flex">
+          <nav aria-label="Main" className="hidden items-center gap-0.5 md:flex">
             {links.map((link) => (
               <NavLink key={link.to} to={link.to} end={link.end} className={navLinkClass}>
                 {link.label}
@@ -143,19 +148,19 @@ export function AppShell() {
             ))}
           </nav>
 
-          <div className="ml-auto flex items-center gap-1 sm:gap-2">
+          <div className="ml-auto flex items-center gap-1">
             {mockMode ? (
               <span
-                className="hidden items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[0.6875rem] font-medium text-muted sm:inline-flex"
+                className="mr-1 hidden items-center gap-1.5 rounded-md border border-line bg-surface px-1.5 py-0.5 text-[11px] text-muted sm:inline-flex"
                 title="The API is mocked in development. Data stays in this browser."
               >
                 <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
-                Demo data
+                Demo
               </span>
             ) : null}
             <ThemeToggle />
             {status === 'loading' ? (
-              <span className="size-9" aria-hidden="true" />
+              <span className="size-8" aria-hidden="true" />
             ) : user ? (
               <UserMenu />
             ) : location.pathname === '/login' || location.pathname === '/auth/callback' ? null : (
@@ -169,15 +174,10 @@ export function AppShell() {
         <div className={cn(SPACING.page, 'md:hidden')}>
           <nav
             aria-label="Main"
-            className="flex items-center gap-6 overflow-x-auto border-t border-line/70 py-2.5"
+            className="flex items-center gap-1 overflow-x-auto border-t border-line py-1.5"
           >
             {links.map((link) => (
-              <NavLink
-                key={link.to}
-                to={link.to}
-                end={link.end}
-                className={navLinkClass}
-              >
+              <NavLink key={link.to} to={link.to} end={link.end} className={navLinkClass}>
                 {link.label}
               </NavLink>
             ))}

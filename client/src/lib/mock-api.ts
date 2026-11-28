@@ -1,7 +1,7 @@
 import { ApiError } from '../lib/api-error'
 import type { HistoryItem, Plan, TailorResult, User } from '../lib/types'
-import { MAX_FILE_BYTES } from '../lib/upload'
-import { buildSuggestions, buildTailoredResume, pickScores } from '../mocks/fixtures'
+import { LATEX_MARKERS, MAX_FILE_BYTES } from '../lib/upload'
+import { buildSuggestions, buildTailoredLatex, pickScores } from '../mocks/fixtures'
 
 /**
  * Dev-only mock transport. It mirrors `docs/api-contract.md`, persists a demo
@@ -9,8 +9,9 @@ import { buildSuggestions, buildTailoredResume, pickScores } from '../mocks/fixt
  * dynamic import in `lib/api.ts`. Never imported by production code.
  */
 
-const STORAGE_KEY = 'rt-demo-state-v1'
+const STORAGE_KEY = 'rt-demo-state-v2'
 const FREE_LIMIT = 3
+const MAX_HISTORY = 20
 
 interface MockState {
   signedIn: boolean
@@ -58,7 +59,13 @@ function writeState(state: MockState) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
   } catch {
-    // Demo persistence is best-effort; the in-memory flow still works.
+    // Demo persistence is best-effort. If the history is too large for the
+    // browser quota, keep the newest run so the flow still works.
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, history: state.history.slice(0, 1) }))
+    } catch {
+      // In-memory state keeps the current pass working regardless.
+    }
   }
 }
 
@@ -83,15 +90,6 @@ function toUser(state: MockState): User {
   }
 }
 
-function isPdfOrDocx(name: string, type: string) {
-  const lower = name.toLowerCase()
-  const validMime =
-    !type ||
-    type === 'application/pdf' ||
-    type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-  return (lower.endsWith('.pdf') || lower.endsWith('.docx')) && validMime
-}
-
 function readJobDescription(body: BodyInit | null | undefined) {
   if (!(body instanceof FormData)) {
     throw new ApiError(400, 'Send the resume and job description as multipart form data.')
@@ -106,18 +104,49 @@ function readJobDescription(body: BodyInit | null | undefined) {
   return { form: body, jobDescription }
 }
 
-function commitTailor(state: MockState, filename: string, jobDescription: string): TailorResult {
+async function readLatexUpload(value: FormDataEntryValue | null) {
+  if (!(value instanceof File)) {
+    throw new ApiError(400, 'Choose a .tex resume to upload.')
+  }
+  if (!value.name.toLowerCase().endsWith('.tex')) {
+    throw new ApiError(400, 'Upload a .tex file. This app only tailors LaTeX resumes.')
+  }
+  if (value.size === 0) {
+    throw new ApiError(400, 'That file is empty. Choose a LaTeX resume with content in it.')
+  }
+  if (value.size > MAX_FILE_BYTES) {
+    throw new ApiError(413, 'That file is larger than 2 MB. Choose a smaller .tex file.')
+  }
+
+  const sourceLatex = await value.text()
+  const missingMarker = LATEX_MARKERS.some((marker) => !sourceLatex.includes(marker))
+  if (missingMarker) {
+    throw new ApiError(
+      400,
+      'That file doesn’t look like a complete LaTeX document. It needs \\documentclass, \\begin{document}, and \\end{document}.',
+    )
+  }
+
+  return { filename: value.name, sourceLatex }
+}
+
+function commitTailor(
+  state: MockState,
+  filename: string,
+  sourceLatex: string,
+  jobDescription: string,
+): TailorResult {
   const createdAt = new Date().toISOString()
-  const { scoreBefore, scoreAfter } = pickScores(jobDescription + filename)
+  const { scoreBefore, scoreAfter } = pickScores(`${jobDescription}${filename}${sourceLatex.length}`)
   const suggestions = buildSuggestions(jobDescription)
-  const tailoredResume = buildTailoredResume(jobDescription)
+  const tailoredLatex = buildTailoredLatex(sourceLatex, jobDescription)
   const id = `run_${Date.now().toString(36)}`
 
   const result: TailorResult = {
     id,
     scoreBefore,
     scoreAfter,
-    tailoredResume,
+    tailoredLatex,
     suggestions,
     createdAt,
   }
@@ -128,12 +157,13 @@ function commitTailor(state: MockState, filename: string, jobDescription: string
     jobDescription,
     scoreBefore,
     scoreAfter,
-    resultMarkdown: tailoredResume,
+    sourceLatex,
+    tailoredLatex,
     suggestions,
     createdAt,
   }
 
-  state.history = [historyItem, ...state.history].slice(0, 30)
+  state.history = [historyItem, ...state.history].slice(0, MAX_HISTORY)
   state.used += 1
   writeState(state)
   return result
@@ -181,17 +211,8 @@ export async function mockRequest<T>(path: string, init: MockRequestInit): Promi
   if (path === '/api/resume/tailor' && method === 'POST') {
     requireSession(state)
     const { form, jobDescription } = readJobDescription(init.body)
+    const { filename, sourceLatex } = await readLatexUpload(form.get('resume'))
 
-    const resume = form.get('resume')
-    if (!(resume instanceof File)) {
-      throw new ApiError(400, 'Choose a PDF or DOCX resume to upload.')
-    }
-    if (!isPdfOrDocx(resume.name, resume.type)) {
-      throw new ApiError(400, 'Upload a PDF or DOCX file. Other formats cannot be read.')
-    }
-    if (resume.size > MAX_FILE_BYTES) {
-      throw new ApiError(413, 'That file is larger than 10 MB. Choose a smaller PDF or DOCX.')
-    }
     if (jobDescription.includes('[simulate-error]')) {
       await delay(700)
       throw new ApiError(
@@ -208,17 +229,14 @@ export async function mockRequest<T>(path: string, init: MockRequestInit): Promi
     }
 
     await delay(1100)
-    return commitTailor(state, resume.name, jobDescription) as T
+    return commitTailor(state, filename, sourceLatex, jobDescription) as T
   }
 
   if (path === '/api/payments/create-checkout' && method === 'POST') {
     await delay(700)
     requireSession(state)
     if (localStorage.getItem('rt-demo-payments') === 'off') {
-      throw new ApiError(
-        400,
-        'Payments are not configured for this demo. Nothing was charged.',
-      )
+      throw new ApiError(400, 'Payments are not configured for this demo. Nothing was charged.')
     }
     state.plan = 'pro'
     writeState(state)

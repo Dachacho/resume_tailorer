@@ -12,16 +12,16 @@ export function PageHeader({ title, description, actions, className }: PageHeade
   return (
     <div
       className={cn(
-        'flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between',
+        'flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between',
         className,
       )}
     >
-      <div>
-        <h1 className="font-serif text-[clamp(2rem,4vw,2.75rem)] leading-[1.02] tracking-[-0.025em] text-ink">
+      <div className="min-w-0">
+        <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.025em] text-ink sm:text-[26px]">
           {title}
         </h1>
         {description ? (
-          <p className="mt-2.5 max-w-[58ch] text-[0.9375rem] leading-7 text-muted">{description}</p>
+          <p className="mt-1.5 max-w-[62ch] text-[13px] leading-6 text-muted">{description}</p>
         ) : null}
       </div>
       {actions ? <div className="shrink-0">{actions}</div> : null}

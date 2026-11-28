@@ -47,3 +47,9 @@ export function clampScore(value: number | null | undefined) {
   if (typeof value !== 'number' || Number.isNaN(value)) return null
   return Math.min(100, Math.max(0, Math.round(value)))
 }
+
+export function lineCount(text: string | null | undefined) {
+  if (!text) return 0
+  const normalized = text.replace(/\r\n/g, '\n').replace(/\n$/, '')
+  return normalized ? normalized.split('\n').length : 0
+}

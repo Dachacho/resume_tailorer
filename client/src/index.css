@@ -3,49 +3,51 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --canvas: #eceeeb;
-  --surface: #f9faf8;
-  --surface-2: #f1f3f0;
-  --ink: #14181b;
-  --muted: #5b6367;
-  --line: #d9ded9;
-  --line-strong: #bfc6bf;
-  --accent: #1f45e0;
+  --canvas: #ffffff;
+  --surface: #fafafa;
+  --surface-2: #f4f4f5;
+  --ink: #0a0a0a;
+  --muted: #6b6b6b;
+  --line: #eaeaea;
+  --line-strong: #d4d4d4;
+  --accent: #5e6ad3;
+  --accent-text: #4b56c6;
+  --accent-soft: #eef0fd;
   --accent-contrast: #ffffff;
-  --accent-soft: #e4e9fc;
-  --success: #0f7a57;
-  --success-soft: #ddf1e8;
-  --danger: #b3261e;
-  --danger-soft: #fbe4e1;
-  --shadow-sheet: 0 1px 2px rgba(20, 24, 27, 0.05), 0 18px 40px -24px rgba(20, 24, 27, 0.28);
-  --shadow-pop: 0 2px 6px rgba(20, 24, 27, 0.06), 0 24px 48px -20px rgba(20, 24, 27, 0.3);
+  --success: #157f4f;
+  --success-soft: #eefaf3;
+  --danger: #b42318;
+  --danger-soft: #fef3f2;
+  --shadow-pop: 0 1px 2px rgba(10, 10, 10, 0.04), 0 12px 32px -12px rgba(10, 10, 10, 0.22);
   color-scheme: light;
 }
 
 .dark {
-  --canvas: #0d1012;
-  --surface: #14181b;
-  --surface-2: #1a1f23;
-  --ink: #ecefeb;
-  --muted: #99a2a5;
-  --line: #262c30;
-  --line-strong: #3a4247;
-  --accent: #94a5ff;
-  --accent-contrast: #0b0e14;
-  --accent-soft: #1b2140;
-  --success: #5bd3a3;
-  --success-soft: #11291f;
+  --canvas: #0a0a0a;
+  --surface: #111111;
+  --surface-2: #181818;
+  --ink: #ededed;
+  --muted: #a1a1a1;
+  --line: #222222;
+  --line-strong: #333333;
+  --accent: #8b93ff;
+  --accent-text: #a5abff;
+  --accent-soft: #1a1b2e;
+  --accent-contrast: #0a0a0a;
+  --success: #4ade80;
+  --success-soft: #10261a;
   --danger: #ff8a80;
-  --danger-soft: #2c1615;
-  --shadow-sheet: inset 0 1px 0 rgba(255, 255, 255, 0.03), 0 18px 40px -28px rgba(0, 0, 0, 0.9);
-  --shadow-pop: 0 2px 6px rgba(0, 0, 0, 0.35), 0 28px 60px -24px rgba(0, 0, 0, 0.85);
+  --danger-soft: #2a1614;
+  --shadow-pop: 0 1px 2px rgba(0, 0, 0, 0.6), 0 20px 48px -16px rgba(0, 0, 0, 0.85);
   color-scheme: dark;
 }
 
 @theme inline {
   --font-sans:
-    'Instrument Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-serif: 'Newsreader', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+    ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-mono:
+    ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
@@ -55,8 +57,9 @@
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-accent: var(--accent);
-  --color-accent-contrast: var(--accent-contrast);
+  --color-accent-text: var(--accent-text);
   --color-accent-soft: var(--accent-soft);
+  --color-accent-contrast: var(--accent-contrast);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
   --color-danger: var(--danger);
@@ -73,6 +76,8 @@
     @apply bg-canvas font-sans text-ink antialiased;
     margin: 0;
     min-height: 100svh;
+    font-size: 0.875rem;
+    line-height: 1.5;
     font-kerning: normal;
     text-rendering: optimizeLegibility;
   }
@@ -100,135 +105,72 @@
       transition-duration: 0.01ms !important;
     }
   }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .chrome {
+      background: var(--canvas) !important;
+      backdrop-filter: none !important;
+    }
+  }
 }
 
 @layer components {
-  .sheet {
-    @apply rounded-2xl border border-line bg-surface;
-    box-shadow: var(--shadow-sheet);
+  .panel {
+    @apply rounded-[10px] border border-line bg-surface;
   }
 
   .field-label {
-    @apply block text-[0.8125rem] font-medium tracking-[0.005em] text-ink;
+    @apply block text-[12.5px] font-medium text-ink;
   }
 
   .field-hint {
-    @apply text-[0.8125rem] leading-5 text-muted;
+    @apply text-[12px] leading-5 text-muted;
   }
 
   .field-input {
-    @apply w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-[0.9375rem] text-ink placeholder:text-muted/70;
-    @apply transition-colors duration-150 hover:border-muted/60 focus:border-accent focus:outline-none;
-    @apply focus-visible:ring-2 focus-visible:ring-accent/30 focus-visible:ring-offset-0;
+    @apply w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink placeholder:text-muted;
+    @apply transition-colors duration-150 hover:border-muted/50 focus:border-accent focus:outline-none;
+  }
+
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+
+  .scroll-thin::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .scroll-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .scroll-thin::-webkit-scrollbar-thumb {
+    background: var(--line-strong);
+    border-radius: 999px;
   }
 }
 
-/* Rendered tailored resume markdown. */
-.resume-doc {
-  color: var(--ink);
-  font-size: 0.9688rem;
-  line-height: 1.68;
-  max-width: 72ch;
+.dot-field {
+  background-image: radial-gradient(var(--line-strong) 1px, transparent 1px);
+  background-size: 18px 18px;
+  mask-image: radial-gradient(ellipse 65% 65% at 55% 45%, #000 35%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 65% 65% at 55% 45%, #000 35%, transparent 100%);
 }
 
-.resume-doc > :first-child {
-  margin-top: 0;
-}
-
-.resume-doc h1 {
-  font-family: var(--font-serif);
-  font-size: 2rem;
-  font-weight: 500;
-  line-height: 1.05;
-  letter-spacing: -0.02em;
-  margin: 0 0 0.5rem;
-}
-
-.resume-doc h2 {
-  font-family: var(--font-serif);
-  font-size: 1.25rem;
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  margin: 1.9rem 0 0.6rem;
-  padding-bottom: 0.35rem;
-  border-bottom: 1px solid var(--line);
-}
-
-.resume-doc h3 {
-  font-size: 0.9375rem;
-  font-weight: 600;
-  margin: 1.25rem 0 0.25rem;
-}
-
-.resume-doc p {
-  margin: 0.65rem 0;
-}
-
-.resume-doc ul,
-.resume-doc ol {
-  margin: 0.6rem 0;
-  padding-left: 1.2rem;
-  display: grid;
-  gap: 0.35rem;
-}
-
-.resume-doc ul {
-  list-style: disc;
-}
-
-.resume-doc ol {
-  list-style: decimal;
-}
-
-.resume-doc li::marker {
-  color: var(--accent);
-}
-
-.resume-doc strong {
-  font-weight: 600;
-}
-
-.resume-doc em {
-  font-family: var(--font-serif);
-  font-size: 1.04em;
-}
-
-.resume-doc a {
-  color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.resume-doc hr {
-  border: 0;
-  border-top: 1px solid var(--line);
-  margin: 1.5rem 0;
-}
-
-.resume-doc code {
-  font-size: 0.85em;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: 0.35rem;
-  padding: 0.1rem 0.3rem;
-}
-
-.resume-doc blockquote {
-  border-left: 2px solid var(--accent);
-  padding-left: 1rem;
-  color: var(--muted);
-  margin: 1rem 0;
-}
-
-.ledger-rule {
-  background-image: linear-gradient(to right, var(--line) 1px, transparent 1px);
-  background-size: 25% 100%;
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .translucent-chrome {
-    background: var(--canvas) !important;
-    backdrop-filter: none !important;
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
   }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-pop-in {
+  animation: pop-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform-origin: top right;
 }
