@@ -131,6 +131,31 @@ export async function tailorResume(file: File, jobDescription: string) {
   return request<TailorResult>('/api/resume/tailor', { method: 'POST', body: form })
 }
 
+export async function compileLatex(latex: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE}/api/resume/compile`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/pdf' },
+    body: JSON.stringify({ latex }),
+  })
+
+  if (!response.ok) {
+    let message = `PDF compilation failed (${response.status}).`
+    try {
+      const payload: unknown = await response.json()
+      if (payload && typeof payload === 'object' && 'error' in payload) {
+        const apiMessage = (payload as { error?: unknown }).error
+        if (typeof apiMessage === 'string' && apiMessage.trim()) message = apiMessage
+      }
+    } catch {
+      // Keep the status-based fallback.
+    }
+    throw new ApiError(response.status, message)
+  }
+
+  return response.blob()
+}
+
 export async function getHistory(limit = 50, signal?: AbortSignal) {
   const data = await request<HistoryResponse>('/api/resume/history', {
     query: { limit },

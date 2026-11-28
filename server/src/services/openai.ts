@@ -101,12 +101,41 @@ function clampScore(value: number): number {
   return Math.min(100, Math.max(0, Math.round(value)));
 }
 
+export function hasBalancedBraces(value: string): boolean {
+  let depth = 0;
+
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index];
+
+    if (character === '\\') {
+      index += 1;
+      continue;
+    }
+
+    if (character === '%') {
+      const newline = value.indexOf('\n', index);
+      if (newline === -1) break;
+      index = newline;
+      continue;
+    }
+
+    if (character === '{') depth += 1;
+    if (character === '}') {
+      depth -= 1;
+      if (depth < 0) return false;
+    }
+  }
+
+  return depth === 0;
+}
+
 export function isValidLatexDocument(value: string): boolean {
   return (
     value.includes('\\documentclass') &&
     value.includes('\\begin{document}') &&
     value.includes('\\end{document}') &&
-    !value.includes('\u0000')
+    !value.includes('\u0000') &&
+    hasBalancedBraces(value)
   );
 }
 

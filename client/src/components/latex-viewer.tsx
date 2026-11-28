@@ -3,11 +3,12 @@ import type { KeyboardEvent } from 'react'
 import { Check, Copy, Download } from 'lucide-react'
 import { Button } from './ui/button'
 import { LatexCode } from './latex-code'
+import { PdfDiffViewer } from './pdf-diff-viewer'
 import { cn } from '../lib/cn'
 import { copyText, downloadLatex } from '../lib/files'
 import { compareLatex } from '../lib/latex'
 
-type Tab = 'original' | 'tailored'
+type Tab = 'original' | 'tailored' | 'pdf'
 
 interface LatexViewerProps {
   sourceLatex: string | null
@@ -42,7 +43,8 @@ export function LatexViewer({ sourceLatex, tailoredLatex, filename, className }:
     }
   }, [])
 
-  const activeText = tab === 'tailored' ? tailoredLatex : sourceLatex
+  const activeText =
+    tab === 'tailored' ? tailoredLatex : tab === 'original' ? sourceLatex : null
 
   function tabId(next: Tab) {
     return `${baseId}-${next}-tab`
@@ -53,12 +55,28 @@ export function LatexViewer({ sourceLatex, tailoredLatex, filename, className }:
   }
 
   function handleTabKey(event: KeyboardEvent<HTMLButtonElement>) {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+      return
+    }
     event.preventDefault()
-    const next: Tab =
-      event.key === 'Home' ? 'original' : event.key === 'End' ? 'tailored' : tab === 'original' ? 'tailored' : 'original'
-    if (next === 'tailored' && !tailoredLatex) return
-    if (next === 'original' && !sourceLatex) return
+
+    const available: Tab[] = (['original', 'tailored', 'pdf'] as Tab[]).filter((candidate) => {
+      if (candidate === 'original') return Boolean(sourceLatex)
+      if (candidate === 'tailored') return Boolean(tailoredLatex)
+      return Boolean(sourceLatex && tailoredLatex)
+    })
+
+    const current = Math.max(0, available.indexOf(tab))
+    const next =
+      event.key === 'Home'
+        ? available[0]
+        : event.key === 'End'
+          ? available[available.length - 1]
+          : event.key === 'ArrowRight'
+            ? available[(current + 1) % available.length]
+            : available[(current - 1 + available.length) % available.length]
+
+    if (!next) return
     setTab(next)
     requestAnimationFrame(() => document.getElementById(tabId(next))?.focus())
   }
@@ -123,14 +141,33 @@ export function LatexViewer({ sourceLatex, tailoredLatex, filename, className }:
           >
             Tailored
           </button>
+          <button
+            type="button"
+            role="tab"
+            id={tabId('pdf')}
+            aria-selected={tab === 'pdf'}
+            aria-controls={panelId('pdf')}
+            tabIndex={tab === 'pdf' ? 0 : -1}
+            disabled={!sourceLatex || !tailoredLatex}
+            onClick={() => setTab('pdf')}
+            onKeyDown={handleTabKey}
+            title={!sourceLatex || !tailoredLatex ? 'Both LaTeX versions are needed for a PDF diff.' : undefined}
+            className={cn(
+              tabClass(tab === 'pdf'),
+              (!sourceLatex || !tailoredLatex) && 'cursor-not-allowed opacity-40',
+            )}
+          >
+            PDF diff
+          </button>
         </div>
 
         <div className="flex items-center gap-1.5">
-          {tab === 'tailored' && sourceLatex && tailoredLatex ? (
+          {tab !== 'pdf' && tab === 'tailored' && sourceLatex && tailoredLatex ? (
             <span className="hidden rounded border border-line bg-canvas px-1.5 py-0.5 text-[11px] tabular-nums text-muted sm:inline-flex">
               {diff.changedCount} {diff.changedCount === 1 ? 'line' : 'lines'} changed
             </span>
           ) : null}
+          {tab !== 'pdf' ? (
           <Button
             variant="secondary"
             size="sm"
@@ -145,6 +182,8 @@ export function LatexViewer({ sourceLatex, tailoredLatex, filename, className }:
             )}
             {copied === tab ? 'Copied' : 'Copy'}
           </Button>
+          ) : null}
+          {tab !== 'pdf' ? (
           <Button
             variant="secondary"
             size="sm"
@@ -155,6 +194,7 @@ export function LatexViewer({ sourceLatex, tailoredLatex, filename, className }:
             <Download className="size-3.5" aria-hidden="true" />
             Download .tex
           </Button>
+          ) : null}
         </div>
       </div>
 
@@ -170,7 +210,12 @@ export function LatexViewer({ sourceLatex, tailoredLatex, filename, className }:
         aria-labelledby={tabId(tab)}
         className="min-w-0 bg-surface"
       >
-        {activeText ? (
+        {tab === 'pdf' ? (
+          <PdfDiffViewer
+            sourceLatex={sourceLatex}
+            tailoredLatex={tailoredLatex}
+          />
+        ) : activeText ? (
           <LatexCode
             code={activeText}
             highlightLines={

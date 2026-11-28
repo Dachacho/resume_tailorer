@@ -21,7 +21,9 @@ A code-first, monochrome interface inspired by Vercel and Linear: system sans
 typography, hairline borders, one restrained indigo accent, and no decorative
 chrome. LaTeX is shown in a monospace viewer with Original/Tailored tabs and a
 line-change count, so the result reads like a document diff rather than a chat
-transcript.
+transcript. The same result can be compiled on demand: a PDF
+tab shows the original and tailored PDFs side by side with a red pixel-diff
+overlay, page controls, and PDF downloads.
 
 ## Project Structure
 
@@ -54,6 +56,8 @@ transcript.
 - Node.js >= 18 (tested on 24)
 - npm >= 8
 - Docker (for PostgreSQL)
+- Tectonic for PDF preview/diff (`brew install tectonic`, or download a release
+  and set `TECTONIC_PATH` in `server/.env`)
 
 ## Setup
 
@@ -139,6 +143,16 @@ To use a **free Google AI Studio key** instead:
    ```
 
 4. Restart the server. Free-tier keys can be slow or rate-limited; `gemini-2.5-flash` is the tested default.
+
+## PDF preview and diff
+
+The result viewer has a **PDF diff** tab. It compiles the original and tailored
+LaTeX with Tectonic, renders both with pdf.js, and overlays changed pixels in
+red. Use the page controls to compare every page and download either PDF.
+
+`TECTONIC_PATH` defaults to `tectonic`; the local setup here uses
+`~/.local/bin/tectonic`. Compilation runs with `--untrusted` in a temp directory
+and is cached by source hash.
 
 Provider order: explicit `AI_PROVIDER`, `GEMINI_API_KEY`, local OpenCode
 credential, `OPENAI_API_KEY`, then the deterministic demo pass.

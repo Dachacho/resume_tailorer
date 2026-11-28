@@ -40,6 +40,7 @@ human or real credentials.
 | ✅ | Monthly free limit (3, reset monthly) | `src/lib/usage.ts` |
 | ✅ | Tailor endpoint returning `tailoredLatex` | `src/routes/resume.ts` → `POST /api/resume/tailor` |
 | ✅ | User-scoped history with original + tailored LaTeX | `src/routes/resume.ts` → `GET /api/resume/history` |
+| ✅ | Tectonic PDF compile endpoint (auth, cache, rate limit, --untrusted) | `src/services/latex-compiler.ts` |
 
 ### Payments (Lemon Squeezy)
 | Status | Feature | File |
@@ -61,7 +62,7 @@ human or real credentials.
 | ✅ | Health check | `src/app.ts` → `GET /api/health` |
 | ✅ | Auth/resume/payment routes mounted | `src/app.ts` |
 | ✅ | Consistent error handler | `src/middleware/error-handler.ts` |
-| ✅ | 135 Vitest tests (no live DB/network) | `src/**/*.test.ts` |
+| ✅ | 139 Vitest tests (no live DB/network) | `src/**/*.test.ts` |
 
 ---
 
@@ -75,6 +76,7 @@ human or real credentials.
 | ✅ | Dark/light theme (class-based, persisted, system default) | `src/context/theme.ts`, `src/providers/theme-provider.tsx` |
 | ✅ | Vercel/Linear-inspired monochrome design system (system type, hairline borders, one accent) | `src/index.css` |
 | ✅ | LaTeX code viewer with Original/Tailored tabs, line numbers, and diff count | `src/components/latex-code.tsx`, `src/components/latex-viewer.tsx` |
+| ✅ | PDF diff viewer (pdf.js canvases, red pixel overlay, page controls) | `src/components/pdf-diff-viewer.tsx` |
 | ✅ | Score panel + usage meter | `src/components/score-panel.tsx`, `src/components/usage-meter.tsx` |
 
 ### State & Utilities

@@ -146,11 +146,37 @@ Errors: `400` missing/invalid file or description, `401` unauthenticated,
 for unlimited.`), `413` file too large, `502` AI provider failure or invalid
 LaTeX returned by the model.
 
+### `POST /api/resume/compile`
+
+Auth required. JSON `{ "latex": string }` (the same 60,000-character limit).
+
+Compiles the document with Tectonic (`--untrusted`, temporary directory, shell
+escape disabled) and returns `application/pdf`. pdfTeX-only glyph-to-Unicode
+lines are skipped so common resumes compile under XeTeX. Results are cached by
+source hash.
+
+Responses: `200` PDF bytes, `400` missing/invalid LaTeX, `401` unauthenticated,
+`422` compiler error (message includes the first compiler error), `429` more than
+10 compiles/minute, `503` Tectonic unavailable, `504` compile timeout.
+
 ### `GET /api/resume/history`
 
 Auth required. Query `?limit=50` (default 50, max 100). Returns
 `{ history: HistoryItem[] }`, newest first, scoped to the user. Includes both
 the original and tailored LaTeX so a run can be reopened and downloaded.
+
+### `POST /api/resume/compile`
+
+Auth required. JSON `{ "latex": string }` (the same 60,000-character limit).
+
+Compiles the document with Tectonic (`--untrusted`, temporary directory, shell
+escape disabled) and returns `application/pdf`. pdfTeX-only glyph-to-Unicode
+lines are skipped so common resumes compile under XeTeX. Results are cached by
+source hash.
+
+Responses: `200` PDF bytes, `400` missing/invalid LaTeX, `401` unauthenticated,
+`422` compiler error (message includes the first compiler error), `429` more than
+10 compiles/minute, `503` Tectonic unavailable, `504` compile timeout.
 
 ### `GET /api/resume/history`
 

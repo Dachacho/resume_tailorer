@@ -192,6 +192,22 @@ describe('openai service', () => {
       ).toThrow(/removed content/);
     });
 
+
+    it('rejects LaTeX with unbalanced braces', () => {
+      const broken = [
+        '\\documentclass{article}',
+        '\\begin{document}',
+        '\\begin{itemize}[label={}]}',
+        '\\end{document}',
+      ].join('\n');
+
+      expect(() =>
+        parseModelOutput(
+          JSON.stringify({ ...validOutput, tailoredLatex: broken })
+        )
+      ).toThrow(/invalid LaTeX/);
+    });
+
     it('rejects output that is not a complete LaTeX document', () => {
       expect(() =>
         parseModelOutput(

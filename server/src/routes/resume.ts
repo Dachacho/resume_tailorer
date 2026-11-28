@@ -20,6 +20,7 @@ import { AppError, InvalidFileTypeError } from '../lib/errors.js';
 import { enforceUsageLimit, incrementUsage } from '../lib/usage.js';
 import { auth, type AuthRequest } from '../middleware/auth.js';
 import { tailorResume } from '../services/openai.js';
+import { compileLatexToPdf } from '../services/latex-compiler.js';
 
 const router = Router();
 
@@ -103,6 +104,51 @@ function toHistoryItem(row: TailoredResume) {
     createdAt: (row.createdAt ?? new Date()).toISOString(),
   };
 }
+
+const compileRequests = new Map<string, number[]>();
+
+function assertCompileAllowed(userId: string): void {
+  const now = Date.now();
+  const recent = (compileRequests.get(userId) ?? []).filter(
+    (timestamp) => now - timestamp < 60_000
+  );
+
+  if (recent.length >= 10) {
+    throw new AppError(
+      429,
+      'Too many PDF compilations. Wait a minute and try again.'
+    );
+  }
+
+  recent.push(now);
+  compileRequests.set(userId, recent);
+}
+
+router.post(
+  '/compile',
+  auth,
+  asyncHandler(async (req, res) => {
+    const { userId } = req as AuthRequest;
+    assertCompileAllowed(userId);
+
+    const latex =
+      typeof req.body?.latex === 'string' ? req.body.latex.trim() : '';
+
+    if (!latex) {
+      throw new AppError(400, 'LaTeX source is required.');
+    }
+
+    const pdf = await compileLatexToPdf(latex);
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      'inline; filename="resume.pdf"'
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(pdf);
+  })
+);
 
 router.post(
   '/tailor',

@@ -15,12 +15,14 @@ const {
   incrementUsageMock,
   readLatexSourceMock,
   tailorResumeMock,
+  compileLatexToPdfMock,
 } = vi.hoisted(() => ({
   mockGetDb: vi.fn(),
   enforceUsageLimitMock: vi.fn(),
   incrementUsageMock: vi.fn(),
   readLatexSourceMock: vi.fn(),
   tailorResumeMock: vi.fn(),
+  compileLatexToPdfMock: vi.fn(),
 }));
 
 vi.mock('../db/index.js', () => ({
@@ -45,6 +47,10 @@ vi.mock('../services/file-parser.js', () => ({
 
 vi.mock('../services/openai.js', () => ({
   tailorResume: tailorResumeMock,
+}));
+
+vi.mock('../services/latex-compiler.js', () => ({
+  compileLatexToPdf: compileLatexToPdfMock,
 }));
 
 const validJobDescription =
@@ -287,6 +293,42 @@ describe('resume routes', () => {
       expect(inserted.sourceLatex).toBe(latexSource);
       expect(inserted.tailoredLatex).toBe(tailoredLatex);
       expect(inserted.suggestions).toEqual(['Lead with impact']);
+    });
+  });
+
+  describe('POST /api/resume/compile', () => {
+    it('requires authentication', async () => {
+      const res = await request(app)
+        .post('/api/resume/compile')
+        .send({ latex: latexSource });
+
+      expect(res.status).toBe(401);
+    });
+
+    it('rejects a missing document', async () => {
+      const res = await request(app)
+        .post('/api/resume/compile')
+        .set('Authorization', authHeader)
+        .send({ latex: '   ' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toContain('LaTeX source is required');
+    });
+
+    it('returns a PDF for a valid document', async () => {
+      compileLatexToPdfMock.mockResolvedValue(
+        Buffer.from('%PDF-1.4 test')
+      );
+
+      const res = await request(app)
+        .post('/api/resume/compile')
+        .set('Authorization', authHeader)
+        .send({ latex: latexSource });
+
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toContain('application/pdf');
+      expect(Buffer.isBuffer(res.body)).toBe(true);
+      expect(compileLatexToPdfMock).toHaveBeenCalledWith(latexSource);
     });
   });
 
