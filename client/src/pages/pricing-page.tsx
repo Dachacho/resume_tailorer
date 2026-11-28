@@ -61,7 +61,7 @@ export function PricingPage() {
       ? {
           tone: 'success',
           title: 'You’re on Pro.',
-          body: 'Unlimited tailoring is active in this demo. The change stays in this browser.',
+          body: 'Unlimited tailoring is active in this demo. No charge was made; your plan is set to Pro on the local server.',
         }
       : billingNotice === 'portal'
         ? {

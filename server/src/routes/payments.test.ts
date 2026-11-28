@@ -85,6 +85,7 @@ describe('payments routes', () => {
     it('returns a mock checkout URL in mock mode', async () => {
       vi.stubEnv('MOCK_EXTERNALS', 'true');
       dbMock.queueSelect([{ email: 'user@example.com' }]);
+      dbMock.queueUpdate([{ id: 'user-1' }]);
 
       const res = await request(app)
         .post('/api/payments/create-checkout')
@@ -94,6 +95,9 @@ describe('payments routes', () => {
       expect(res.body).toEqual({
         url: 'http://localhost:5173/pricing?mock_checkout=success',
       });
+      expect(dbMock.updateSetCalls).toContainEqual(
+        expect.objectContaining({ plan: 'pro' })
+      );
     });
 
     it('returns 404 when the authenticated user no longer exists', async () => {

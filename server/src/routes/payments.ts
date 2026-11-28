@@ -44,6 +44,19 @@ router.post(
       throw new AppError(404, 'User not found');
     }
 
+    // In local demo mode there is no real checkout or webhook, so complete the
+    // upgrade immediately to keep the UI state consistent after the redirect.
+    if (isMockMode()) {
+      await getDb()
+        .update(users)
+        .set({
+          plan: 'pro',
+          lemonSqueezyCustomerId: 'mock-customer',
+          lemonSqueezySubscriptionId: 'mock-subscription',
+        })
+        .where(eq(users.id, userId));
+    }
+
     try {
       const url = await createCheckoutUrl({ userId, email: user.email });
       res.json({ url });
