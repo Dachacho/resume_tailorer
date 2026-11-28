@@ -1,6 +1,9 @@
 import type { NextFunction, Request, Response } from 'express';
 import multer from 'multer';
 import { AppError } from '../lib/errors.js';
+import { MAX_RESUME_FILE_SIZE_BYTES } from '../lib/constants.js';
+
+const MAX_FILE_MB = Math.round(MAX_RESUME_FILE_SIZE_BYTES / (1024 * 1024));
 
 interface BodyParserError extends Error {
   status?: number;
@@ -25,7 +28,7 @@ export function errorHandler(
     if (err.code === 'LIMIT_FILE_SIZE') {
       return res
         .status(413)
-        .json({ error: 'File too large. Maximum size is 10 MB.' });
+        .json({ error: `File too large. Maximum size is ${MAX_FILE_MB} MB.` });
     }
 
     return res.status(400).json({ error: 'Could not process the upload.' });

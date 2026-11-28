@@ -10,11 +10,23 @@ vi.mock('openai', () => ({
   },
 }));
 
+const validLatex = [
+  '\\documentclass{article}',
+  '\\begin{document}',
+  'Tailored resume content.',
+  '\\end{document}',
+].join('\n');
+
 const validOutput = {
   scoreBefore: 61,
   scoreAfter: 92,
-  tailoredResume: '# Tailored Resume\n\nExperience',
+  tailoredLatex: validLatex,
   suggestions: ['Lead with impact', 'Mirror keywords'],
+};
+
+const input = {
+  latexSource: validLatex,
+  jobDescription: 'We need a backend engineer with PostgreSQL skills.',
 };
 
 describe('openai service', () => {
@@ -34,12 +46,7 @@ describe('openai service', () => {
     it('accepts a valid response', () => {
       const result = parseModelOutput(JSON.stringify(validOutput));
 
-      expect(result).toEqual({
-        scoreBefore: 61,
-        scoreAfter: 92,
-        tailoredResume: '# Tailored Resume\n\nExperience',
-        suggestions: ['Lead with impact', 'Mirror keywords'],
-      });
+      expect(result).toEqual(validOutput);
     });
 
     it('strips a JSON code fence from the model response', () => {
@@ -47,6 +54,17 @@ describe('openai service', () => {
       const result = parseModelOutput(fenced);
 
       expect(result.scoreAfter).toBe(92);
+    });
+
+    it('strips a LaTeX code fence inside the JSON value', () => {
+      const result = parseModelOutput(
+        JSON.stringify({
+          ...validOutput,
+          tailoredLatex: '```latex\n' + validLatex + '\n```',
+        })
+      );
+
+      expect(result.tailoredLatex).toBe(validLatex);
     });
 
     it('clamps and rounds out-of-range scores', () => {
@@ -79,9 +97,7 @@ describe('openai service', () => {
 
     it('rejects a response with missing fields', () => {
       expect(() =>
-        parseModelOutput(
-          JSON.stringify({ scoreBefore: 10, scoreAfter: 20 })
-        )
+        parseModelOutput(JSON.stringify({ scoreBefore: 10, scoreAfter: 20 }))
       ).toThrow(AiProviderError);
     });
 
@@ -93,42 +109,46 @@ describe('openai service', () => {
       ).toThrow(AiProviderError);
     });
 
-    it('rejects an empty tailored resume', () => {
+    it('rejects empty LaTeX', () => {
       expect(() =>
         parseModelOutput(
-          JSON.stringify({ ...validOutput, tailoredResume: '   ' })
+          JSON.stringify({ ...validOutput, tailoredLatex: '   ' })
         )
       ).toThrow(AiProviderError);
+    });
+
+    it('rejects output that is not a complete LaTeX document', () => {
+      expect(() =>
+        parseModelOutput(
+          JSON.stringify({
+            ...validOutput,
+            tailoredLatex: '\\documentclass{article}\nNo body.',
+          })
+        )
+      ).toThrow(/invalid LaTeX/);
     });
   });
 
   describe('tailorResume', () => {
-    it('returns deterministic mock output without calling OpenAI', async () => {
+    it('returns deterministic mock LaTeX without calling OpenAI', async () => {
       vi.stubEnv('MOCK_EXTERNALS', 'true');
 
-      const result = await tailorResume({
-        resumeText: 'Jane Doe\nSoftware Engineer\nBuilt APIs.',
-        jobDescription: 'We need a backend engineer with PostgreSQL skills.',
-      });
+      const result = await tailorResume(input);
 
       expect(result.scoreBefore).toBe(58);
       expect(result.scoreAfter).toBe(87);
-      expect(result.tailoredResume).toContain('Tailored Resume');
+      expect(result.tailoredLatex).toContain('\\documentclass');
+      expect(result.tailoredLatex).toContain('Tailored draft (demo mode)');
       expect(result.suggestions.length).toBeGreaterThan(0);
       expect(createMock).not.toHaveBeenCalled();
     });
 
     it('calls OpenAI and returns validated output', async () => {
       createMock.mockResolvedValue({
-        choices: [
-          { message: { content: JSON.stringify(validOutput) } },
-        ],
+        choices: [{ message: { content: JSON.stringify(validOutput) } }],
       });
 
-      const result = await tailorResume({
-        resumeText: 'Jane Doe\nSoftware Engineer',
-        jobDescription: 'We need a backend engineer.',
-      });
+      const result = await tailorResume(input);
 
       expect(result.scoreBefore).toBe(61);
       expect(createMock).toHaveBeenCalledTimes(1);
@@ -138,17 +158,13 @@ describe('openai service', () => {
       >;
       expect(request.model).toBe('test-model');
       expect(request.response_format).toEqual({ type: 'json_object' });
+      expect(JSON.stringify(request.messages)).toContain('LATEX RESUME');
     });
 
     it('wraps provider failures in a 502 AiProviderError', async () => {
       createMock.mockRejectedValue(new Error('rate limited'));
 
-      await expect(
-        tailorResume({
-          resumeText: 'Jane Doe\nSoftware Engineer',
-          jobDescription: 'We need a backend engineer.',
-        })
-      ).rejects.toMatchObject({ status: 502 });
+      await expect(tailorResume(input)).rejects.toMatchObject({ status: 502 });
     });
 
     it('rejects an empty model response', async () => {
@@ -156,23 +172,15 @@ describe('openai service', () => {
         choices: [{ message: { content: null } }],
       });
 
-      await expect(
-        tailorResume({
-          resumeText: 'Jane Doe\nSoftware Engineer',
-          jobDescription: 'We need a backend engineer.',
-        })
-      ).rejects.toBeInstanceOf(AiProviderError);
+      await expect(tailorResume(input)).rejects.toBeInstanceOf(
+        AiProviderError
+      );
     });
 
     it('fails clearly when the API key is missing outside mock mode', async () => {
       vi.stubEnv('OPENAI_API_KEY', '');
 
-      await expect(
-        tailorResume({
-          resumeText: 'Jane Doe\nSoftware Engineer',
-          jobDescription: 'We need a backend engineer.',
-        })
-      ).rejects.toMatchObject({
+      await expect(tailorResume(input)).rejects.toMatchObject({
         status: 502,
         message: expect.stringContaining('not configured'),
       });

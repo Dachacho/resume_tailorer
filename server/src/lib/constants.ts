@@ -1,6 +1,7 @@
 export const FREE_MONTHLY_LIMIT = 3;
 export const AUTH_COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-export const MAX_RESUME_FILE_SIZE_BYTES = 10 * 1024 * 1024;
+export const MAX_RESUME_FILE_SIZE_BYTES = 2 * 1024 * 1024;
+export const MAX_LATEX_CHARACTERS = 60_000;
 export const MIN_JOB_DESCRIPTION_LENGTH = 20;
 export const MAX_JOB_DESCRIPTION_LENGTH = 20_000;
 export const DEFAULT_HISTORY_LIMIT = 50;

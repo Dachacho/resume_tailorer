@@ -166,7 +166,10 @@ export function createResumeRow(
     jobDescription: 'A job description for a senior engineer role.',
     scoreBefore: 58,
     scoreAfter: 87,
-    resultMarkdown: '# Tailored resume',
+    sourceLatex:
+      '\\documentclass{article}\\begin{document}Jane Doe\\end{document}',
+    tailoredLatex:
+      '\\documentclass{article}\\begin{document}Tailored Jane Doe\\end{document}',
     suggestions: ['Reorder experience', 'Add metrics'],
     createdAt: new Date('2026-05-01T12:00:00.000Z'),
     ...overrides,

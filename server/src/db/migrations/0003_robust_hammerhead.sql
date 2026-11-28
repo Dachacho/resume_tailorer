@@ -1,0 +1,1 @@
+ALTER TABLE "tailored_resumes" DROP COLUMN IF EXISTS "result_markdown";

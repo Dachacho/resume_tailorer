@@ -4,56 +4,68 @@ import { isMockMode } from '../config/env.js';
 import { AiProviderError } from '../lib/errors.js';
 
 export interface TailorInput {
-  resumeText: string;
+  latexSource: string;
   jobDescription: string;
 }
 
 export interface TailorOutput {
   scoreBefore: number;
   scoreAfter: number;
-  tailoredResume: string;
+  tailoredLatex: string;
   suggestions: string[];
-  missingKeywords?: string[];
 }
 
 const DEFAULT_MODEL = 'gpt-4o-mini';
-const MAX_RESUME_CHARS = 60_000;
 const MAX_SUGGESTIONS = 8;
 
 const modelOutputSchema = z.object({
   scoreBefore: z.number(),
   scoreAfter: z.number(),
-  tailoredResume: z.string(),
+  tailoredLatex: z.string(),
   suggestions: z.array(z.string()),
-  missingKeywords: z.array(z.string()).optional(),
 });
 
 const INVALID_RESPONSE_MESSAGE =
   'The AI service returned an invalid response. Please try again.';
 
-const SYSTEM_PROMPT = `You are an expert resume editor who tailors resumes to a specific job description.
+const INVALID_LATEX_MESSAGE =
+  'The AI service returned invalid LaTeX. Your original file was not changed. Please try again.';
+
+const SYSTEM_PROMPT = `You are an expert LaTeX resume editor who tailors resumes to a specific job description.
 
 Rules:
-- Never invent employers, job titles, dates, degrees, certifications, metrics, or experience that are not in the original resume.
-- You may rephrase, reorder, and re-emphasize existing content, and mirror keywords from the job description only where the candidate's real experience supports them.
-- Keep the resume truthful and ATS-friendly. Use clean Markdown.
+- Return the FULL, complete, compilable LaTeX document, including the preamble and \\documentclass.
+- Preserve the preamble, packages, custom commands, macros, fonts, and layout commands unless a change is strictly required to compile.
+- Only change resume content: reorder sections and bullets so the most relevant experience leads, reword for clarity and impact, and mirror keywords from the job description where the candidate's real experience supports them.
+- Never invent employers, job titles, dates, degrees, certifications, metrics, skills, or experience that are not in the original document.
+- Keep it truthful, ATS-friendly, and valid LaTeX. Escape special characters correctly.
+- Do not wrap the LaTeX in Markdown fences and do not add commentary outside the JSON response.
 - Score honestly: scoreBefore is how well the original resume matches the job, scoreAfter is the tailored version's match. Both are integers from 0 to 100.
 
 Return ONLY a JSON object with this exact shape:
 {
   "scoreBefore": 0-100 integer,
   "scoreAfter": 0-100 integer,
-  "tailoredResume": "full tailored resume in Markdown",
-  "suggestions": ["short actionable suggestion", "..."],
-  "missingKeywords": ["job keywords the resume does not support", "..."]
+  "tailoredLatex": "full compilable LaTeX document as a JSON string",
+  "suggestions": ["short actionable suggestion", "..."]
 }`;
 
-function stripCodeFence(content: string): string {
+function stripJsonFence(content: string): string {
   const trimmed = content.trim();
   if (!trimmed.startsWith('```')) return trimmed;
 
   return trimmed
     .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '')
+    .trim();
+}
+
+function stripLatexFence(content: string): string {
+  const trimmed = content.trim();
+  if (!trimmed.startsWith('```')) return trimmed;
+
+  return trimmed
+    .replace(/^```(?:latex|tex)?\s*/i, '')
     .replace(/\s*```$/, '')
     .trim();
 }
@@ -66,15 +78,24 @@ function clampScore(value: number): number {
   return Math.min(100, Math.max(0, Math.round(value)));
 }
 
+export function isValidLatexDocument(value: string): boolean {
+  return (
+    value.includes('\\documentclass') &&
+    value.includes('\\begin{document}') &&
+    value.includes('\\end{document}') &&
+    !value.includes('\u0000')
+  );
+}
+
 /**
- * Validates and normalizes untrusted model output. Exported so the parsing
- * rules can be tested without a network call.
+ * Validates and normalizes untrusted model output. Exported so parsing rules
+ * can be tested without a network call.
  */
 export function parseModelOutput(content: string): TailorOutput {
   let json: unknown;
 
   try {
-    json = JSON.parse(stripCodeFence(content));
+    json = JSON.parse(stripJsonFence(content));
   } catch {
     throw new AiProviderError(INVALID_RESPONSE_MESSAGE);
   }
@@ -85,76 +106,89 @@ export function parseModelOutput(content: string): TailorOutput {
     throw new AiProviderError(INVALID_RESPONSE_MESSAGE);
   }
 
-  const tailoredResume = parsed.data.tailoredResume.trim();
+  const tailoredLatex = stripLatexFence(parsed.data.tailoredLatex);
+
   const suggestions = parsed.data.suggestions
     .map((suggestion) => suggestion.trim())
     .filter((suggestion) => suggestion.length > 0)
     .slice(0, MAX_SUGGESTIONS);
 
-  if (tailoredResume.length === 0 || suggestions.length === 0) {
+  if (tailoredLatex.length === 0 || suggestions.length === 0) {
     throw new AiProviderError(INVALID_RESPONSE_MESSAGE);
   }
 
-  const missingKeywords = parsed.data.missingKeywords
-    ?.map((keyword) => keyword.trim())
-    .filter((keyword) => keyword.length > 0)
-    .slice(0, 20);
-
-  const output: TailorOutput = {
-    scoreBefore: clampScore(parsed.data.scoreBefore),
-    scoreAfter: clampScore(parsed.data.scoreAfter),
-    tailoredResume,
-    suggestions,
-  };
-
-  if (missingKeywords && missingKeywords.length > 0) {
-    output.missingKeywords = missingKeywords;
+  if (!isValidLatexDocument(tailoredLatex)) {
+    throw new AiProviderError(INVALID_LATEX_MESSAGE);
   }
 
-  return output;
+  return {
+    scoreBefore: clampScore(parsed.data.scoreBefore),
+    scoreAfter: clampScore(parsed.data.scoreAfter),
+    tailoredLatex,
+    suggestions,
+  };
 }
 
-function createMockOutput(input: TailorInput): TailorOutput {
-  const excerpt = input.resumeText
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-    .slice(0, 40)
-    .join('\n');
+const MOCK_SUGGESTIONS = [
+  'Move the most relevant recent role to the top of the experience section.',
+  'Add measurable outcomes to bullets where you already have the numbers.',
+  "Mirror the job description's key terms in your summary and skills list.",
+];
 
-  return {
-    scoreBefore: 58,
-    scoreAfter: 87,
-    tailoredResume: `# Tailored Resume
+function insertBeforeDocumentEnd(source: string, insert: string): string {
+  const endIndex = source.lastIndexOf('\\end{document}');
+  if (endIndex === -1) return source;
+  return source.slice(0, endIndex) + insert + source.slice(endIndex);
+}
 
-> Mock mode: this result was generated locally without calling OpenAI.
+function createMockLatex(
+  latexSource: string,
+  jobDescription: string
+): string {
+  const snippet = jobDescription.replace(/\s+/g, ' ').trim().slice(0, 140);
+  const beginMarker = '\\begin{document}';
+  const beginIndex = latexSource.indexOf(beginMarker);
 
-## Professional Summary
+  const banner = [
+    '% ---------------------------------------------------------------',
+    '% Tailored draft generated in mock mode (no OpenAI call).',
+    `% Target role: ${snippet}`,
+    '% ---------------------------------------------------------------',
+    '\\begin{center}',
+    '  \\small\\textbf{Tailored draft (demo mode)}',
+    '\\end{center}',
+    '',
+  ].join('\n');
 
-Resume tailored for the target role using only the experience already listed in the original document.
+  const comments = [
+    '',
+    '% Mock tailoring suggestions:',
+    ...MOCK_SUGGESTIONS.map((suggestion) => `% - ${suggestion}`),
+    '',
+  ].join('\n');
 
-## Relevant Experience
+  const withBanner =
+    beginIndex === -1
+      ? latexSource
+      : latexSource.slice(0, beginIndex + beginMarker.length) +
+        '\n' +
+        banner +
+        latexSource.slice(beginIndex + beginMarker.length);
 
-${excerpt}
-
-## Improvements Applied
-
-- Reordered sections so the most job-relevant experience appears first.
-- Mirrored terminology from the job description where the original resume supports it.
-- Tightened bullet wording for clarity and impact without adding unlisted experience.
-`,
-    suggestions: [
-      'Move the most relevant recent role to the top of the experience section.',
-      'Add measurable outcomes to bullets where you already have the numbers.',
-      'Mirror the job description\'s key terms in your summary and skills list.',
-    ],
-    missingKeywords: [],
-  };
+  return insertBeforeDocumentEnd(withBanner, comments);
 }
 
 export async function tailorResume(input: TailorInput): Promise<TailorOutput> {
   if (isMockMode()) {
-    return createMockOutput(input);
+    return {
+      scoreBefore: 58,
+      scoreAfter: 87,
+      tailoredLatex: createMockLatex(
+        input.latexSource,
+        input.jobDescription
+      ),
+      suggestions: [...MOCK_SUGGESTIONS],
+    };
   }
 
   const apiKey = process.env.OPENAI_API_KEY;
@@ -165,18 +199,18 @@ export async function tailorResume(input: TailorInput): Promise<TailorOutput> {
   }
 
   const client = new OpenAI({ apiKey });
-  const resumeText = input.resumeText.slice(0, MAX_RESUME_CHARS);
 
   try {
     const completion = await client.chat.completions.create({
       model: process.env.OPENAI_MODEL || DEFAULT_MODEL,
       temperature: 0.2,
+      max_tokens: 8000,
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
         {
           role: 'user',
-          content: `JOB DESCRIPTION:\n${input.jobDescription}\n\nRESUME:\n${resumeText}`,
+          content: `JOB DESCRIPTION:\n${input.jobDescription}\n\nLATEX RESUME:\n${input.latexSource}`,
         },
       ],
     });

@@ -31,7 +31,6 @@ export const tailoredResumes = pgTable('tailored_resumes', {
   jobDescription: text('job_description').notNull(),
   scoreBefore: integer('score_before'),
   scoreAfter: integer('score_after'),
-  resultMarkdown: text('result_markdown'),
   sourceLatex: text('source_latex'),
   tailoredLatex: text('tailored_latex'),
   suggestions: jsonb('suggestions').$type<string[]>(),

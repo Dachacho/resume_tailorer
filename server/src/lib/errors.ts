@@ -25,7 +25,7 @@ export class UsageLimitError extends AppError {
 
 export class InvalidFileTypeError extends AppError {
   constructor() {
-    super(400, 'Only PDF and DOCX files are allowed.');
+    super(400, 'Only LaTeX (.tex) files are allowed.');
     this.name = 'InvalidFileTypeError';
   }
 }
