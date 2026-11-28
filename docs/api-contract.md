@@ -192,20 +192,25 @@ Enabled only when `NODE_ENV !== 'production'`. When on:
 - `POST /api/auth/dev` is available.
 - The AI service returns deterministic mock output with plausible scores and
   markdown; no OpenAI call.
-- Checkout returns `${CLIENT_URL}/pricing?mock_checkout=success` (or a local mock
-  URL); the portal returns `${CLIENT_URL}/pricing?mock_portal=success`.
+- Checkout immediately upgrades the user to Pro in the local database (there is
+  no real webhook) and returns
+  `${CLIENT_URL}/pricing?mock_checkout=success`; the portal returns
+  `${CLIENT_URL}/pricing?mock_portal=success`.
 - Real integrations remain implemented and are selected when the flag is off.
 
 Client (`client/.env`):
 
 ```env
-VITE_MOCK_API=true
+VITE_MOCK_API=false
+VITE_DEMO_LOGIN=true
 ```
 
-Dev-only fixtures matching this contract, used by the frontend stream while the
-backend is in progress. Must be excluded from production builds and disabled
-for final integration testing, which runs against the real backend with
-`MOCK_EXTERNALS=true`.
+- `VITE_MOCK_API=true` enables dev-only fixtures matching this contract, used by
+  the frontend stream while the backend is in progress. It is excluded from
+  production builds and must be off for final integration.
+- `VITE_DEMO_LOGIN=true` shows a "Continue with the demo account" button in
+  development; it calls the real `POST /api/auth/dev` and therefore requires the
+  server's `MOCK_EXTERNALS=true`. It never ships in production.
 
 ## Auth state on the client
 

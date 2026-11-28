@@ -1,58 +1,66 @@
 # Implementation Progress
 
-This file tracks what features have been implemented, where they live, and what's still pending.
+This file tracks what is implemented, where it lives, and what still needs a
+human or real credentials.
 
 ## Backend (`server/`)
 
 ### Database Schema
 | Status | Feature | File |
 |--------|---------|------|
-| ✅ | Users table (Google OAuth, subscription tracking) | `src/db/schema.ts` |
+| ✅ | Users table (OAuth, plan, usage) | `src/db/schema.ts` |
 | ✅ | Subscriptions table | `src/db/schema.ts` |
-| ✅ | Tailored resumes table | `src/db/schema.ts` |
-| ✅ | Drizzle ORM setup | `src/db/index.ts` |
+| ✅ | Tailored resumes table (scores, markdown, suggestions) | `src/db/schema.ts` |
+| ✅ | Lazy Drizzle/Postgres setup | `src/db/index.ts` |
 | ✅ | Drizzle config | `drizzle.config.ts` |
-| ⏳ | Run migrations | Need Docker + `npm run db:generate && npm run db:migrate` |
+| ✅ | Migrations generated and applied (0000, 0001) | `src/db/migrations/` |
 
 ### Authentication
 | Status | Feature | File |
 |--------|---------|------|
+| ✅ | Env validation + startup checks | `src/config/env.ts` |
 | ✅ | JWT sign/verify utilities | `src/lib/jwt.ts` |
-| ✅ | Auth middleware | `src/middleware/auth.ts` |
-| ✅ | Error handler middleware | `src/middleware/error-handler.ts` |
-| ✅ | Google OAuth redirect | `src/routes/auth.ts` → `GET /api/auth/google` |
-| ✅ | Google OAuth callback | `src/routes/auth.ts` → `GET /api/auth/google/callback` |
-| ✅ | Get current user | `src/routes/auth.ts` → `GET /api/auth/me` |
-| ⏳ | Set up Google OAuth credentials | https://console.cloud.google.com |
+| ✅ | Auth middleware (httpOnly cookie or Bearer) | `src/middleware/auth.ts` |
+| ✅ | HMAC-signed OAuth state cookie | `src/lib/oauth-state.ts` |
+| ✅ | Google OAuth redirect + callback (no token in URL) | `src/routes/auth.ts` |
+| ✅ | Current user with plan, usage, `tailorLimit` | `src/routes/auth.ts` → `GET /api/auth/me` |
+| ✅ | Logout (clears cookie) | `src/routes/auth.ts` → `POST /api/auth/logout` |
+| ✅ | Mock-only dev login | `src/routes/auth.ts` → `POST /api/auth/dev` |
+| ⏳ | Real Google OAuth credentials | https://console.cloud.google.com |
 
 ### Resume Tailoring
 | Status | Feature | File |
 |--------|---------|------|
-| ❌ | File upload (PDF/DOCX) | `src/routes/resume.ts` |
-| ❌ | PDF text extraction | `src/services/file-parser.ts` |
-| ❌ | DOCX text extraction | `src/services/file-parser.ts` |
-| ❌ | OpenAI integration | `src/services/openai.ts` |
-| ❌ | Usage limit checking | `src/lib/usage.ts` |
-| ❌ | Tailor endpoint | `src/routes/resume.ts` → `POST /api/resume/tailor` |
-| ❌ | History endpoint | `src/routes/resume.ts` → `GET /api/resume/history` |
+| ✅ | PDF/DOCX upload (10 MB, memory, MIME + extension) | `src/routes/resume.ts` |
+| ✅ | PDF text extraction | `src/services/file-parser.ts` |
+| ✅ | DOCX text extraction | `src/services/file-parser.ts` |
+| ✅ | OpenAI integration + validated JSON output | `src/services/openai.ts` |
+| ✅ | Deterministic mock AI output | `src/services/openai.ts` |
+| ✅ | Monthly free limit (3, reset monthly) | `src/lib/usage.ts` |
+| ✅ | Tailor endpoint | `src/routes/resume.ts` → `POST /api/resume/tailor` |
+| ✅ | User-scoped history endpoint | `src/routes/resume.ts` → `GET /api/resume/history` |
 
 ### Payments (Lemon Squeezy)
 | Status | Feature | File |
 |--------|---------|------|
-| ❌ | Create subscription checkout | `src/routes/payments.ts` |
-| ❌ | Customer portal URL | `src/routes/payments.ts` |
-| ❌ | Webhook handling | `src/routes/payments.ts` |
-| ❌ | Lemon Squeezy service | `src/services/lemonsqueezy.ts` |
+| ✅ | Create subscription checkout | `src/routes/payments.ts` |
+| ✅ | Customer portal URL | `src/routes/payments.ts` |
+| ✅ | Webhook handling (raw body, timing-safe HMAC) | `src/routes/payments.ts` |
+| ✅ | Idempotent subscription/plan sync | `src/services/subscription.ts` |
+| ✅ | Lemon Squeezy service | `src/services/lemonsqueezy.ts` |
+| ✅ | Mock checkout upgrades the local demo user | `src/routes/payments.ts` |
+| ⏳ | Real Lemon Squeezy credentials + public webhook URL | Lemon Squeezy dashboard |
 
 ### Express App
 | Status | Feature | File |
 |--------|---------|------|
-| ✅ | App entry point | `src/index.ts` |
-| ✅ | CORS configuration | `src/index.ts` |
-| ✅ | Health check endpoint | `src/index.ts` → `GET /api/health` |
-| ✅ | Auth routes mounted | `src/index.ts` |
-| ❌ | Resume routes mounted | `src/index.ts` |
-| ❌ | Payment routes mounted | `src/index.ts` |
+| ✅ | App factory with CORS, cookies, JSON limit | `src/app.ts` |
+| ✅ | Server entry + env validation | `src/index.ts` |
+| ✅ | Request logging | `src/middleware/request-logger.ts` |
+| ✅ | Health check | `src/app.ts` → `GET /api/health` |
+| ✅ | Auth/resume/payment routes mounted | `src/app.ts` |
+| ✅ | Consistent error handler | `src/middleware/error-handler.ts` |
+| ✅ | 125 Vitest tests (no live DB/network) | `src/**/*.test.ts` |
 
 ---
 
@@ -61,42 +69,42 @@ This file tracks what features have been implemented, where they live, and what'
 ### Setup
 | Status | Feature | File |
 |--------|---------|------|
-| ✅ | Vite + React + TypeScript | Initial scaffold |
-| ❌ | Tailwind CSS setup | `tailwind.config.js` |
-| ❌ | Dark mode configuration | `tailwind.config.js` |
+| ✅ | React + Vite + TypeScript | `vite.config.ts` |
+| ✅ | Tailwind CSS v4 via `@tailwindcss/vite` | `vite.config.ts`, `src/index.css` |
+| ✅ | Dark/light theme (class-based, persisted, system default) | `src/context/theme.ts`, `src/providers/theme-provider.tsx` |
+| ✅ | Design system (typography, surfaces, motion, focus states) | `src/index.css`, `src/lib/motion.ts` |
 
-### Context & State
+### State & Utilities
 | Status | Feature | File |
 |--------|---------|------|
-| ❌ | Auth context (Google OAuth) | `src/context/AuthContext.tsx` |
-| ❌ | Theme context (dark mode) | `src/context/ThemeContext.tsx` |
+| ✅ | Auth context/provider (cookie session, 401 handling) | `src/context/auth.ts`, `src/providers/auth-provider.tsx` |
+| ✅ | API client (`credentials: include`, typed errors) | `src/lib/api.ts` |
+| ✅ | Dev-only mock transport (fixtures, no production ship) | `src/lib/mock-api.ts`, `src/mocks/` |
+| ✅ | File validation, copy/download helpers | `src/lib/upload.ts`, `src/lib/files.ts` |
+| ✅ | Demo login against the local server (`VITE_DEMO_LOGIN`) | `src/lib/api.ts`, `src/pages/login-page.tsx` |
 
 ### Pages
 | Status | Feature | File |
 |--------|---------|------|
-| ❌ | Home/landing page | `src/pages/HomePage.tsx` |
-| ❌ | Login page | `src/pages/LoginPage.tsx` |
-| ❌ | OAuth callback handler | `src/pages/AuthCallbackPage.tsx` |
-| ❌ | Dashboard (main app) | `src/pages/DashboardPage.tsx` |
-| ❌ | Pricing page | `src/pages/PricingPage.tsx` |
-| ❌ | History page | `src/pages/HistoryPage.tsx` |
+| ✅ | Home/landing (proof sheet, how it works) | `src/pages/home-page.tsx` |
+| ✅ | Login (Google, demo login, error states) | `src/pages/login-page.tsx` |
+| ✅ | OAuth callback handler | `src/pages/auth-callback-page.tsx` |
+| ✅ | Dashboard (upload, job description, result) | `src/pages/dashboard-page.tsx` |
+| ✅ | History list + detail | `src/pages/history-page.tsx`, `src/pages/history-detail-page.tsx` |
+| ✅ | Pricing (Free/Pro, checkout, portal) | `src/pages/pricing-page.tsx` |
+| ✅ | 404 | `src/pages/not-found-page.tsx` |
 
 ### Components
 | Status | Feature | File |
 |--------|---------|------|
-| ❌ | Layout (header, nav) | `src/components/Layout.tsx` |
-| ❌ | Button | `src/components/Button.tsx` |
-| ❌ | Theme toggle | `src/components/ThemeToggle.tsx` |
-| ❌ | Resume uploader | `src/components/ResumeUploader.tsx` |
-| ❌ | Job description input | `src/components/JobDescriptionInput.tsx` |
-| ❌ | Match score display | `src/components/MatchScore.tsx` |
-| ❌ | Tailored result display | `src/components/TailoredResult.tsx` |
-| ❌ | Usage indicator | `src/components/UsageIndicator.tsx` |
-
-### Utilities
-| Status | Feature | File |
-|--------|---------|------|
-| ❌ | API client | `src/lib/api.ts` |
+| ✅ | App shell (sticky header, nav, account menu) | `src/components/layout/app-shell.tsx` |
+| ✅ | Protected route | `src/components/protected-route.tsx` |
+| ✅ | File drop / picker | `src/components/file-drop.tsx` |
+| ✅ | Score ledger | `src/components/score-ledger.tsx` |
+| ✅ | Usage meter | `src/components/usage-meter.tsx` |
+| ✅ | Markdown document renderer | `src/components/markdown-document.tsx` |
+| ✅ | Theme toggle | `src/components/theme-toggle.tsx` |
+| ✅ | UI primitives (button, alert, empty state, spinner, page header) | `src/components/ui/` |
 
 ---
 
@@ -104,35 +112,37 @@ This file tracks what features have been implemented, where they live, and what'
 
 | Status | Feature | File |
 |--------|---------|------|
-| ✅ | Docker Compose (PostgreSQL) | `docker-compose.yml` |
-| ✅ | Root package.json (workspaces) | `package.json` |
-| ✅ | Agent guidelines | `AGENTS.md` |
-| ✅ | One-shot goal brief (for the built-in `/goal`) | `GOAL.md` |
-| ✅ | Parallel build + git checkpoint rules | `AGENTS.md`, `GOAL.md` |
+| ✅ | Docker Compose (PostgreSQL 16) | `docker-compose.yml` |
+| ✅ | Root workspace scripts (`dev`, `build`, `test`, `lint`) | `package.json` |
+| ✅ | Agent guidelines + git checkpoint rules | `AGENTS.md` |
+| ✅ | One-shot goal brief for built-in `/goal` | `GOAL.md` |
+| ✅ | API contract | `docs/api-contract.md` |
 | ✅ | Playwright MCP (headless Chromium) | `opencode.json` |
 | ✅ | Design skills (`frontend-design`, `apple-design`) | `.opencode/skills/` |
-| ✅ | Environment example | `server/.env.example` |
-| ⏳ | Start Docker | `docker-compose up -d` |
+| ✅ | Server env example | `server/.env.example` |
+| ✅ | Client env example | `client/.env.example` |
 
 ---
 
 ## Legend
 
-- ✅ Implemented
-- ⏳ Needs manual step / external setup
-- ❌ Not implemented yet
+- ✅ Implemented and verified locally
+- ⏳ Needs manual step / real credentials
 
 ---
 
 ## Next Steps
 
-Run OpenCode's built-in `/goal` with the short objective from `GOAL.md` to work
-through this list in one autonomous pass, or do them manually:
+Only real-credential work remains:
 
-1. Start Docker Desktop and run `docker compose up -d`
-2. Run database migrations: `cd server && npm run db:generate && npm run db:migrate`
-3. Set up Google OAuth credentials at https://console.cloud.google.com
-4. Update `server/.env` with real Google OAuth credentials
-5. Build frontend auth flow
-6. Implement resume tailoring feature
-7. Implement payments
+1. Create Google OAuth credentials and set `GOOGLE_CLIENT_ID`,
+   `GOOGLE_CLIENT_SECRET`, and `GOOGLE_CALLBACK_URL` in `server/.env`.
+2. Set `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`) and set
+   `MOCK_EXTERNALS=false`.
+3. Create the Lemon Squeezy store/product/variant, set
+   `LEMONSQUEEZY_API_KEY`, `LEMONSQUEEZY_STORE_ID`,
+   `LEMONSQUEEZY_PRO_VARIANT_ID`, and `LEMONSQUEEZY_WEBHOOK_SECRET`, then point
+   the webhook at `/api/payments/webhook`.
+4. Expose the API publicly (or use a tunnel) for the OAuth callback and webhook.
+5. Re-run `npm test`, `npm run build`, and `npm run lint` after any config
+   change.

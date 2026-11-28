@@ -1,33 +1,49 @@
 # Resume Tailorer
 
-A full-stack web application where users sign up with Google, upload resumes (PDF/DOCX), paste job descriptions, and receive AI-tailored resumes with match scores.
+A full-stack app where users sign in with Google, upload a resume (PDF/DOCX),
+paste a job description, and get an AI-tailored resume with before/after match
+scores. Free accounts get 3 tailors a month; Pro is a Lemon Squeezy
+subscription.
 
 ## Tech Stack
 
-- **Frontend**: React + Vite + Tailwind CSS (dark mode, responsive)
-- **Backend**: Node.js + Express
-- **Database**: PostgreSQL + Drizzle ORM
-- **Auth**: Google OAuth → JWT sessions
-- **Payments**: Lemon Squeezy (subscriptions)
-- **AI**: OpenAI API
+- **Frontend:** React 19 + Vite + TypeScript + Tailwind CSS v4, class-based dark mode
+- **Backend:** Node.js + Express 4 (ESM) + TypeScript
+- **Database:** PostgreSQL 16 + Drizzle ORM
+- **Auth:** Google OAuth → httpOnly JWT cookie (Bearer also accepted)
+- **AI:** OpenAI API, with validated JSON output
+- **Payments:** Lemon Squeezy subscriptions + webhooks
+- **Tests:** Vitest + Supertest (server), Playwright MCP (UI checks)
 
 ## Project Structure
 
 ```
-├── client/              # React frontend
-├── server/              # Express backend
-├── docker-compose.yml   # PostgreSQL for local dev
-├── package.json         # Root workspace config
-├── AGENTS.md            # Agent/coding guidelines
-├── PROGRESS.md          # Implementation status
-├── GOAL.md              # One-shot objective for the built-in /goal
-├── opencode.json        # Playwright MCP config
-└── .opencode/skills/    # frontend-design + apple-design skills
+├── client/                  # React app
+│   ├── src/pages/           # Home, login, callback, dashboard, history, pricing
+│   ├── src/components/      # Layout, file drop, score ledger, UI primitives
+│   ├── src/lib/             # API client, mock transport, helpers
+│   ├── src/providers/       # Auth + theme providers
+│   └── src/mocks/           # Dev-only fixtures + sample PDF/DOCX
+├── server/                  # Express API
+│   └── src/
+│       ├── routes/          # auth, resume, payments
+│       ├── services/        # openai, file-parser, lemonsqueezy, subscription
+│       ├── middleware/      # auth, errors, request logging
+│       ├── db/              # schema, connection, migrations
+│       ├── lib/             # jwt, usage, cookies, oauth state
+│       └── config/          # env validation
+├── docs/api-contract.md     # Shared contract for both streams
+├── AGENTS.md                # Agent conventions + git recovery rules
+├── GOAL.md                  # One-shot build objective for built-in /goal
+├── PROGRESS.md              # Implementation status
+├── opencode.json            # Playwright MCP config
+├── .opencode/skills/        # frontend-design + apple-design
+└── docker-compose.yml       # PostgreSQL for local dev
 ```
 
 ## Prerequisites
 
-- Node.js >= 18
+- Node.js >= 18 (tested on 24)
 - npm >= 8
 - Docker (for PostgreSQL)
 
@@ -45,66 +61,127 @@ docker compose up -d
 npm install
 ```
 
-### 3. Configure environment variables
+### 3. Configure environment
 
-Create `server/.env`:
+```bash
+cp server/.env.example server/.env
+cp client/.env.example client/.env
+```
+
+Fill in `server/.env`. For a local demo without any real credentials, keep:
 
 ```env
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/resume_tailorer
-JWT_SECRET=your-jwt-secret-min-32-chars
-
-# Google OAuth (https://console.cloud.google.com)
-GOOGLE_CLIENT_ID=your-google-client-id
-GOOGLE_CLIENT_SECRET=your-google-client-secret
-GOOGLE_CALLBACK_URL=http://localhost:3001/api/auth/google/callback
-
-# OpenAI
-OPENAI_API_KEY=sk-...
-
-# Lemon Squeezy
-LEMONSQUEEZY_API_KEY=your-api-key
-LEMONSQUEEZY_STORE_ID=your-store-id
-LEMONSQUEEZY_PRO_VARIANT_ID=your-variant-id
-LEMONSQUEEZY_WEBHOOK_SECRET=your-webhook-secret
-
-CLIENT_URL=http://localhost:5173
-
-# Optional: run without real Google/OpenAI/Lemon Squeezy credentials
-# (dev only; never enable in production)
 MOCK_EXTERNALS=true
 ```
 
-Create `client/.env`:
+and in `client/.env`:
 
 ```env
 VITE_API_URL=http://localhost:3001
-
-# Optional: use contract-shaped fixtures while the backend is in progress
-VITE_MOCK_API=true
+VITE_MOCK_API=false
+VITE_DEMO_LOGIN=true
 ```
 
-### 4. Run database migrations
+For real OAuth/OpenAI/Lemon Squeezy, set `MOCK_EXTERNALS=false` and provide the
+keys documented in `server/.env.example`.
+
+### 4. Run migrations
 
 ```bash
 npm run db:migrate --workspace=server
 ```
 
-## Development
-
-Run both client and server:
+### 5. Develop
 
 ```bash
 npm run dev
 ```
 
-Or separately:
+- Client: http://localhost:5173
+- API: http://localhost:3001
+
+## Local Demo Without Credentials
+
+With `MOCK_EXTERNALS=true` (server) and `VITE_DEMO_LOGIN=true` (client):
+
+1. Open http://localhost:5173 and choose **Continue with the demo account**.
+2. Upload `client/src/mocks/sample-resume.pdf`, paste a job description, and
+   tailor.
+3. History, usage limits, and mock checkout/portal all work against the real
+   API without Google, OpenAI, or Lemon Squeezy keys.
+
+The mock paths are disabled when `NODE_ENV=production`. The client-only fixture
+transport (`VITE_MOCK_API=true`) is a separate dev mode for working without a
+backend; it never ships in production builds.
+
+## Scripts
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Client + server with reload |
+| `npm run dev:client` | Vite dev server on :5173 |
+| `npm run dev:server` | Express API on :3001 |
+| `npm run build` | Build client and server |
+| `npm test` | Server Vitest suite |
+| `npm run lint` | Client ESLint |
+| `npm run db:generate --workspace=server` | Generate a migration from the schema |
+| `npm run db:migrate --workspace=server` | Apply migrations |
+| `npm run db:studio --workspace=server` | Drizzle Studio |
+
+## API
+
+All `/api` responses use JSON; errors are `{ "error": "message" }`.
+
+### Auth (httpOnly `token` cookie)
+
+- `GET /api/auth/google` — redirect to Google
+- `GET /api/auth/google/callback` — signed-state validation, set cookie, redirect
+- `POST /api/auth/dev` — demo login (mock mode only, never in production)
+- `GET /api/auth/me` — current user, plan, usage, `tailorLimit`
+- `POST /api/auth/logout` — clear the cookie
+
+Bearer tokens are accepted for API clients; browser requests use the cookie
+with `credentials: "include"`.
+
+### Resume
+
+- `POST /api/resume/tailor` — multipart `resume` (PDF/DOCX, 10 MB) +
+  `jobDescription`; returns scores, markdown, suggestions
+- `GET /api/resume/history?limit=50` — user-scoped runs, newest first
+
+### Payments
+
+- `POST /api/payments/create-checkout` — Pro checkout URL
+- `POST /api/payments/portal` — customer portal URL
+- `POST /api/payments/webhook` — Lemon Squeezy webhook (raw body, HMAC verified)
+
+### Health
+
+- `GET /api/health` — `{ status: "ok", timestamp }`
+
+## Auth and Security Notes
+
+- The JWT is set as an httpOnly, SameSite=Lax cookie and is never placed in a
+  redirect URL. State is HMAC-signed and validated on the OAuth callback.
+- Webhooks are mounted before `express.json()` so the signature is checked over
+  the exact raw bytes, using a timing-safe compare.
+- Free usage is checked before every AI call; pro users are unlimited.
+- Uploads are capped at 10 MB and require both a PDF/DOCX MIME type and
+  extension. Scanned/empty PDFs return a clear 400.
+
+## Testing and Verification
 
 ```bash
-npm run dev:client  # http://localhost:5173
-npm run dev:server  # http://localhost:3001
+npm test             # 125 server tests, no DB or network required
+npm run build        # tsc for both workspaces + Vite production build
+npm run lint         # ESLint
 ```
 
-## One-shot build with `/goal`
+The UI was checked with Playwright MCP at 375×812 and 1280×900 in light and dark
+mode, covering login, upload, tailoring, history, pricing/upgrade, logout,
+protected routes, and error states.
+
+## One-Shot Build With `/goal`
 
 OpenCode V2 has a built-in `/goal` that keeps working until a reviewer confirms
 the objective is met (`/goal pause`, `/goal resume`, `/goal clear`). This repo
@@ -118,40 +195,21 @@ Copy the short objective from [`GOAL.md`](./GOAL.md) and run:
 
 The orchestrator defines the API contract first, then runs backend and frontend
 as two parallel `general` subagents (separate git worktrees only if needed),
-integrates both, and verifies with tests, build, lint, and a Playwright
-end-to-end pass. `GOAL.md` holds the full plan and git checkpoint/recovery
-rules; `AGENTS.md` holds the standing conventions.
+integrates both, and verifies with tests, build, lint, and Playwright.
+`AGENTS.md` holds the standing conventions and git checkpoint/recovery rules.
 
-## Agent tooling
+## Agent Tooling
 
-- **Playwright MCP** (`opencode.json`) is connected and runs headless Chromium.
-  Agents use it to exercise the UI at 375px/1280px in light and dark mode,
-  inspect console errors, and take screenshots.
+- **Playwright MCP** (`opencode.json`) — headless Chromium UI verification.
 - **Skills** in `.opencode/skills/`:
-  - `frontend-design` — distinctive visual identity, typography, and avoiding
-    templated defaults.
-  - `apple-design` — fluid motion, springs, interruptibility, depth, and
-    reduced-motion behavior.
+  - `frontend-design` — distinctive visual identity and typography.
+  - `apple-design` — fluid motion, springs, depth, reduced-motion behavior.
 
-## API Endpoints
+## Known Limits
 
-### Auth
-- `GET /api/auth/google` - Redirect to Google OAuth
-- `GET /api/auth/google/callback` - OAuth callback
-- `GET /api/auth/me` - Get current user
-
-### Resume
-- `POST /api/resume/tailor` - Upload resume + job description
-- `GET /api/resume/history` - Get tailoring history
-
-### Payments
-- `POST /api/payments/create-checkout` - Create subscription checkout
-- `POST /api/payments/portal` - Get customer portal URL
-- `POST /api/payments/webhook` - Lemon Squeezy webhook
-
-## Subscription Plans
-
-| Plan | Price | Features |
-|------|-------|----------|
-| Free | $0 | Limited tailors/month |
-| Pro | TBD | Unlimited tailors |
+- Real Google/OpenAI/Lemon Squeezy flows require credentials and a publicly
+  reachable callback/webhook URL; they are implemented but were not exercised
+  without keys.
+- Scanned PDFs are rejected because there is no OCR.
+- The client bundle is a single ~575 kB chunk; route-level code splitting is the
+  next performance step.
