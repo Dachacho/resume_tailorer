@@ -135,47 +135,152 @@ const MOCK_SUGGESTIONS = [
   "Mirror the job description's key terms in your summary and skills list.",
 ];
 
-function insertBeforeDocumentEnd(source: string, insert: string): string {
-  const endIndex = source.lastIndexOf('\\end{document}');
-  if (endIndex === -1) return source;
-  return source.slice(0, endIndex) + insert + source.slice(endIndex);
+const STOPWORDS = new Set(
+  `a an and are as at be by for from has have how in into is it its job of on or our
+  that the their they this to us we will with you your role roles company team teams
+  work working experience experienced skills skill knowledge ability able strong
+  excellent good great plus preferred required requirements responsibilities
+  description looking join growing help keep new using build building years year
+  candidate candidates position opportunity benefits salary apply application`
+    .split(/\s+/)
+    .filter(Boolean)
+);
+
+function tokenize(text: string): string[] {
+  return text.toLowerCase().match(/[a-z][a-z0-9+#.-]{2,}/g) ?? [];
 }
 
+function jobKeywords(jobDescription: string): string[] {
+  const counts = new Map<string, number>();
+
+  for (const token of tokenize(jobDescription)) {
+    if (STOPWORDS.has(token)) continue;
+    counts.set(token, (counts.get(token) ?? 0) + 1);
+  }
+
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([token]) => token)
+    .slice(0, 40);
+}
+
+function scoreLine(line: string, keywords: string[]): number {
+  const lower = line.toLowerCase();
+  let score = 0;
+
+  for (const keyword of keywords) {
+    if (lower.includes(keyword)) score += 1;
+  }
+
+  return score;
+}
+
+function reorderSlots(
+  lines: string[],
+  indices: number[],
+  keywords: string[]
+): number {
+  if (indices.length < 2) return 0;
+
+  const entries = indices.map((index) => ({
+    index,
+    line: lines[index] as string,
+    score: scoreLine(lines[index] as string, keywords),
+  }));
+
+  const sorted = [...entries].sort(
+    (a, b) => b.score - a.score || a.index - b.index
+  );
+
+  let moved = 0;
+
+  sorted.forEach((entry, position) => {
+    const slot = indices[position] as number;
+    if (lines[slot] !== entry.line) moved += 1;
+    lines[slot] = entry.line;
+  });
+
+  return moved;
+}
+
+function isListStart(trimmed: string): boolean {
+  return (
+    trimmed === '\\resumeItemListStart' ||
+    trimmed.startsWith('\\begin{itemize}')
+  );
+}
+
+function isListEnd(trimmed: string): boolean {
+  return (
+    trimmed === '\\resumeItemListEnd' ||
+    trimmed.startsWith('\\end{itemize}')
+  );
+}
+
+function isListItem(trimmed: string): boolean {
+  return trimmed.startsWith('\\resumeItem{') || trimmed.startsWith('\\item');
+}
+
+/**
+ * Demo tailoring without an AI call: reorder single-line bullets inside each
+ * itemize/resumeItem group by keyword overlap with the posting. This is a real,
+ * deterministic edit to the document (not a decorative banner) while every
+ * fact, employer, date, and metric stays untouched.
+ */
 function createMockLatex(
   latexSource: string,
   jobDescription: string
 ): string {
-  const snippet = jobDescription.replace(/\s+/g, ' ').trim().slice(0, 140);
-  const beginMarker = '\\begin{document}';
-  const beginIndex = latexSource.indexOf(beginMarker);
+  const keywords = jobKeywords(jobDescription);
+  const matched = keywords.filter((keyword) =>
+    latexSource.toLowerCase().includes(keyword)
+  );
 
-  const banner = [
-    '% ---------------------------------------------------------------',
-    '% Tailored draft generated in mock mode (no OpenAI call).',
-    `% Target role: ${snippet}`,
-    '% ---------------------------------------------------------------',
-    '\\begin{center}',
-    '  \\small\\textbf{Tailored draft (demo mode)}',
-    '\\end{center}',
-    '',
-  ].join('\n');
+  if (keywords.length === 0) return latexSource;
 
-  const comments = [
-    '',
-    '% Mock tailoring suggestions:',
-    ...MOCK_SUGGESTIONS.map((suggestion) => `% - ${suggestion}`),
-    '',
-  ].join('\n');
+  const lines = latexSource.split('\n');
+  let moved = 0;
+  let inList = false;
+  let itemIndices: number[] = [];
 
-  const withBanner =
-    beginIndex === -1
-      ? latexSource
-      : latexSource.slice(0, beginIndex + beginMarker.length) +
-        '\n' +
-        banner +
-        latexSource.slice(beginIndex + beginMarker.length);
+  for (let index = 0; index < lines.length; index += 1) {
+    const trimmed = (lines[index] as string).trim();
 
-  return insertBeforeDocumentEnd(withBanner, comments);
+    if (isListStart(trimmed)) {
+      inList = true;
+      itemIndices = [];
+      continue;
+    }
+
+    if (isListEnd(trimmed)) {
+      moved += reorderSlots(lines, itemIndices, keywords);
+      inList = false;
+      itemIndices = [];
+      continue;
+    }
+
+    if (inList && isListItem(trimmed)) {
+      itemIndices.push(index);
+    }
+  }
+
+  const header = [
+    '% Tailored locally in demo mode (no AI call).',
+    `% Relevance pass: reordered ${moved} resume line${moved === 1 ? '' : 's'} for this posting.`,
+    matched.length > 0 ? `% Matched keywords: ${matched.slice(0, 10).join(', ')}` : null,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const bodyIndex = lines.findIndex((line) =>
+    line.includes('\\begin{document}')
+  );
+
+  if (bodyIndex !== -1) {
+    lines.splice(bodyIndex + 1, 0, header);
+  }
+
+  return lines.join('\n');
 }
 
 export async function tailorResume(input: TailorInput): Promise<TailorOutput> {

@@ -133,12 +133,32 @@ describe('openai service', () => {
     it('returns deterministic mock LaTeX without calling OpenAI', async () => {
       vi.stubEnv('MOCK_EXTERNALS', 'true');
 
-      const result = await tailorResume(input);
+      const mockSource = [
+        '\\documentclass{article}',
+        '\\begin{document}',
+        '\\resumeItemListStart',
+        '\\resumeItem{Managed social media calendars.}',
+        '\\resumeItem{Built PostgreSQL REST APIs in Node.js.}',
+        '\\resumeItemListEnd',
+        '\\end{document}',
+      ].join('\n');
+
+      const result = await tailorResume({
+        latexSource: mockSource,
+        jobDescription:
+          'Backend engineer with PostgreSQL, Node.js, and REST API experience.',
+      });
 
       expect(result.scoreBefore).toBe(58);
       expect(result.scoreAfter).toBe(87);
       expect(result.tailoredLatex).toContain('\\documentclass');
-      expect(result.tailoredLatex).toContain('Tailored draft (demo mode)');
+      expect(result.tailoredLatex).toContain('reordered 2 resume lines');
+      expect(result.tailoredLatex.indexOf('PostgreSQL REST APIs')).toBeLessThan(
+        result.tailoredLatex.indexOf('Managed social media')
+      );
+      expect(result.tailoredLatex).not.toContain(
+        'Tailored draft (demo mode)'
+      );
       expect(result.suggestions.length).toBeGreaterThan(0);
       expect(createMock).not.toHaveBeenCalled();
     });

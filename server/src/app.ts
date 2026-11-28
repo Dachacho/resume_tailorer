@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
-import { getClientUrl, getJsonBodyLimit } from './config/env.js';
+import { getClientUrl, getJsonBodyLimit, isMockMode } from './config/env.js';
 import { authRouter } from './routes/auth.js';
 import { resumeRouter } from './routes/resume.js';
 import {
@@ -39,7 +39,11 @@ export function createApp() {
   app.use(cookieParser());
 
   app.get('/api/health', (req, res) => {
-    res.json({ status: 'ok', timestamp: new Date().toISOString() });
+    res.json({
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+      mockMode: isMockMode(),
+    });
   });
 
   app.use('/api/auth', authRouter);

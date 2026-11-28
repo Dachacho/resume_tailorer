@@ -19,7 +19,7 @@ import { Alert } from '../components/ui/alert'
 import { Button } from '../components/ui/button'
 import { buttonStyles } from '../components/ui/button-styles'
 import { PageHeader } from '../components/ui/page-header'
-import { tailorResume } from '../lib/api'
+import { getHealth, tailorResume } from '../lib/api'
 import { errorMessage, isApiError } from '../lib/api-error'
 import { cn } from '../lib/cn'
 import { formatDateTime, lineCount } from '../lib/format'
@@ -45,6 +45,7 @@ export function DashboardPage() {
   const [limitReached, setLimitReached] = useState(false)
   const [result, setResult] = useState<TailorResult | null>(null)
   const [sourceFilename, setSourceFilename] = useState<string | null>(null)
+  const [demoMode, setDemoMode] = useState(mockMode)
 
   const resultHeadingRef = useRef<HTMLHeadingElement>(null)
   const descriptionRef = useRef<HTMLTextAreaElement>(null)
@@ -59,6 +60,19 @@ export function DashboardPage() {
   useEffect(() => {
     if (result) resultHeadingRef.current?.focus()
   }, [result])
+
+  useEffect(() => {
+    if (mockMode) return
+    let active = true
+    getHealth()
+      .then((health) => {
+        if (active) setDemoMode(health.mockMode)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [mockMode])
 
   if (!user) return null
 
@@ -267,6 +281,15 @@ export function DashboardPage() {
               </Link>
             }
           />
+
+          {demoMode ? (
+            <Alert tone="info" title="Demo mode" className="mt-5 max-w-3xl">
+              This server reorders bullets by keyword relevance instead of rewriting them with AI.
+              Add <code className="font-mono text-[11px]">OPENAI_API_KEY</code> and set{' '}
+              <code className="font-mono text-[11px]">MOCK_EXTERNALS=false</code> for sentence-level
+              tailoring.
+            </Alert>
+          ) : null}
 
           <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start">
             <div className="min-w-0">

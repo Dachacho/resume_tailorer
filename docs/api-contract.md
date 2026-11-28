@@ -82,6 +82,7 @@ interface PortalResponse {
 interface HealthResponse {
   status: 'ok';
   timestamp: string;
+  mockMode: boolean;
 }
 ```
 
@@ -192,7 +193,9 @@ payload.
 
 ### `GET /api/health`
 
-No auth. Returns `HealthResponse`.
+No auth. Returns `HealthResponse`. `mockMode` is true when the server is running
+with `MOCK_EXTERNALS=true` outside production; the client uses it to explain
+that tailoring is a deterministic relevance pass rather than an AI rewrite.
 
 ## Mock mode
 
@@ -205,8 +208,9 @@ MOCK_EXTERNALS=true
 Enabled only when `NODE_ENV !== 'production'`. When on:
 
 - `POST /api/auth/dev` is available.
-- The AI service returns deterministic mock LaTeX (the original document plus a
-  clearly marked demo tailoring block) and plausible scores; no OpenAI call.
+- The AI service returns deterministic mock LaTeX (a real relevance pass that
+  reorders bullets, plus comments explaining the change) and plausible scores;
+  no OpenAI call.
 - Checkout immediately upgrades the user to Pro in the local database (there is
   no real webhook) and returns
   `${CLIENT_URL}/pricing?mock_checkout=success`; the portal returns

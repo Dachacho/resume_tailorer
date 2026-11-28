@@ -51,4 +51,5 @@ export interface PortalResponse {
 export interface HealthResponse {
   status: 'ok'
   timestamp: string
+  mockMode: boolean
 }

@@ -2,6 +2,7 @@ import { ApiError } from './api-error'
 import type {
   AuthResponse,
   CheckoutResponse,
+  HealthResponse,
   HistoryResponse,
   PortalResponse,
   TailorResult,
@@ -105,6 +106,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 export async function getMe() {
   const data = await request<AuthResponse>('/api/auth/me')
   return data.user
+}
+
+export async function getHealth() {
+  return request<HealthResponse>('/api/health')
 }
 
 export async function devLogin(email?: string) {
