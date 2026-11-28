@@ -11,7 +11,7 @@ subscription.
 - **Backend:** Node.js + Express 4 (ESM) + TypeScript
 - **Database:** PostgreSQL 16 + Drizzle ORM
 - **Auth:** Google OAuth → httpOnly JWT cookie (Bearer also accepted)
-- **AI:** OpenAI API, returning a validated LaTeX document
+- **AI:** OpenAI or OpenCode Go (DeepSeek), returning a validated LaTeX document
 - **Payments:** Lemon Squeezy subscriptions + webhooks
 - **Tests:** Vitest + Supertest (server), Playwright MCP (UI checks)
 
@@ -122,11 +122,16 @@ The mock paths are disabled when `NODE_ENV=production`. The client-only fixture
 transport (`VITE_MOCK_API=true`) is a separate dev mode for working without a
 backend; it never ships in production builds.
 
-Without an OpenAI key the server runs a deterministic demo pass: it reorders
-single-line bullets by keyword overlap with the posting, preserves every fact,
-and adds comments explaining what moved. It does **not** rewrite sentences. The
-dashboard shows a **Demo mode** notice; set `OPENAI_API_KEY` and
-`MOCK_EXTERNALS=false` for real sentence-level tailoring.
+In development, the server auto-detects the OpenCode credential stored by
+OpenCode and tailors with **OpenCode Go / DeepSeek** — no separate API key
+needed. Set `AI_PROVIDER=opencode-go` to pin it, or `AI_PROVIDER=openai` plus
+`OPENAI_API_KEY`. Provider order: explicit `AI_PROVIDER`, local OpenCode
+credential, `OPENAI_API_KEY`, then the deterministic demo pass.
+
+Without any AI provider the server runs a demo relevance pass: it reorders
+single-line bullets by keyword overlap, preserves every fact, and adds comments
+explaining what moved. It does **not** rewrite sentences, and the dashboard
+shows a **Demo mode** notice.
 
 ## Scripts
 
@@ -189,7 +194,7 @@ with `credentials: "include"`.
 ## Testing and Verification
 
 ```bash
-npm test             # 128 server tests, no DB or network required
+npm test             # 131 server tests, no DB or network required
 npm run build        # tsc for both workspaces + Vite production build
 npm run lint         # ESLint
 ```

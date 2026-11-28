@@ -33,8 +33,9 @@ human or real credentials.
 |--------|---------|------|
 | ✅ | LaTeX `.tex` upload (2 MB, UTF-8, structure validation) | `src/routes/resume.ts` |
 | ✅ | LaTeX source validation (documentclass/begin/end) | `src/services/file-parser.ts` |
-| ✅ | OpenAI integration returning a full compilable `.tex` document | `src/services/openai.ts` |
+| ✅ | OpenAI + OpenCode Go (DeepSeek) providers returning full `.tex` | `src/services/openai.ts` |
 | ✅ | Model-output validation (clamps scores, verifies LaTeX) | `src/services/openai.ts` |
+| ✅ | Dev auto-detect of the local OpenCode credential | `src/services/openai.ts` |
 | ✅ | Deterministic mock relevance pass (reorders bullets, no AI call) | `src/services/openai.ts` |
 | ✅ | Monthly free limit (3, reset monthly) | `src/lib/usage.ts` |
 | ✅ | Tailor endpoint returning `tailoredLatex` | `src/routes/resume.ts` → `POST /api/resume/tailor` |
@@ -60,7 +61,7 @@ human or real credentials.
 | ✅ | Health check | `src/app.ts` → `GET /api/health` |
 | ✅ | Auth/resume/payment routes mounted | `src/app.ts` |
 | ✅ | Consistent error handler | `src/middleware/error-handler.ts` |
-| ✅ | 128 Vitest tests (no live DB/network) | `src/**/*.test.ts` |
+| ✅ | 131 Vitest tests (no live DB/network) | `src/**/*.test.ts` |
 
 ---
 
