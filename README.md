@@ -1,19 +1,27 @@
 # Resume Tailorer
 
-A full-stack app where users sign in with Google, upload a resume (PDF/DOCX),
+A full-stack app where users sign in with Google, upload a LaTeX resume (`.tex`),
 paste a job description, and get an AI-tailored resume with before/after match
-scores. Free accounts get 3 tailors a month; Pro is a Lemon Squeezy
+scores, ready to download as `.tex`. Free accounts get 3 tailors a month; Pro is a Lemon Squeezy
 subscription.
 
 ## Tech Stack
 
-- **Frontend:** React 19 + Vite + TypeScript + Tailwind CSS v4, class-based dark mode
+- **Frontend:** React 19 + Vite + TypeScript + Tailwind CSS v4, minimal monochrome dark/light UI
 - **Backend:** Node.js + Express 4 (ESM) + TypeScript
 - **Database:** PostgreSQL 16 + Drizzle ORM
 - **Auth:** Google OAuth → httpOnly JWT cookie (Bearer also accepted)
-- **AI:** OpenAI API, with validated JSON output
+- **AI:** OpenAI API, returning a validated LaTeX document
 - **Payments:** Lemon Squeezy subscriptions + webhooks
 - **Tests:** Vitest + Supertest (server), Playwright MCP (UI checks)
+
+## Design
+
+A code-first, monochrome interface inspired by Vercel and Linear: system sans
+typography, hairline borders, one restrained indigo accent, and no decorative
+chrome. LaTeX is shown in a monospace viewer with Original/Tailored tabs and a
+line-change count, so the result reads like a document diff rather than a chat
+transcript.
 
 ## Project Structure
 
@@ -23,7 +31,7 @@ subscription.
 │   ├── src/components/      # Layout, file drop, score ledger, UI primitives
 │   ├── src/lib/             # API client, mock transport, helpers
 │   ├── src/providers/       # Auth + theme providers
-│   └── src/mocks/           # Dev-only fixtures + sample PDF/DOCX
+│   └── src/mocks/           # Dev-only fixtures + sample .tex resume
 ├── server/                  # Express API
 │   └── src/
 │       ├── routes/          # auth, resume, payments
@@ -105,7 +113,7 @@ npm run dev
 With `MOCK_EXTERNALS=true` (server) and `VITE_DEMO_LOGIN=true` (client):
 
 1. Open http://localhost:5173 and choose **Continue with the demo account**.
-2. Upload `client/src/mocks/sample-resume.pdf`, paste a job description, and
+2. Upload `client/src/mocks/sample-resume.tex`, paste a job description, and
    tailor.
 3. History, usage limits, and mock checkout/portal all work against the real
    API without Google, OpenAI, or Lemon Squeezy keys.
@@ -145,9 +153,11 @@ with `credentials: "include"`.
 
 ### Resume
 
-- `POST /api/resume/tailor` — multipart `resume` (PDF/DOCX, 10 MB) +
-  `jobDescription`; returns scores, markdown, suggestions
-- `GET /api/resume/history?limit=50` — user-scoped runs, newest first
+- `POST /api/resume/tailor` — multipart `resume` (`.tex`, 2 MB) +
+  `jobDescription`; returns scores, the full `tailoredLatex` document, and
+  suggestions
+- `GET /api/resume/history?limit=50` — user-scoped runs, newest first,
+  including original and tailored LaTeX
 
 ### Payments
 
@@ -166,20 +176,21 @@ with `credentials: "include"`.
 - Webhooks are mounted before `express.json()` so the signature is checked over
   the exact raw bytes, using a timing-safe compare.
 - Free usage is checked before every AI call; pro users are unlimited.
-- Uploads are capped at 10 MB and require both a PDF/DOCX MIME type and
-  extension. Scanned/empty PDFs return a clear 400.
+- Uploads are capped at 2 MB, require a `.tex` extension, and must be UTF-8
+  LaTeX containing `\documentclass`, `\begin{document}`, and `\end{document}`.
+  Invalid or binary files return a clear 400.
 
 ## Testing and Verification
 
 ```bash
-npm test             # 125 server tests, no DB or network required
+npm test             # 128 server tests, no DB or network required
 npm run build        # tsc for both workspaces + Vite production build
 npm run lint         # ESLint
 ```
 
 The UI was checked with Playwright MCP at 375×812 and 1280×900 in light and dark
-mode, covering login, upload, tailoring, history, pricing/upgrade, logout,
-protected routes, and error states.
+mode, covering login, `.tex` upload, tailoring, Original/Tailored tabs, copy and
+download, history, pricing/upgrade, logout, protected routes, and error states.
 
 ## One-Shot Build With `/goal`
 
@@ -210,6 +221,8 @@ integrates both, and verifies with tests, build, lint, and Playwright.
 - Real Google/OpenAI/Lemon Squeezy flows require credentials and a publicly
   reachable callback/webhook URL; they are implemented but were not exercised
   without keys.
-- Scanned PDFs are rejected because there is no OCR.
-- The client bundle is a single ~575 kB chunk; route-level code splitting is the
+- The app validates LaTeX structure but does not bundle a TeX engine, so it
+  cannot guarantee the model's output compiles. Keep a local `pdflatex` or
+  `tectonic` check in your workflow.
+- The client bundle is a single ~316 kB chunk; route-level code splitting is the
   next performance step.

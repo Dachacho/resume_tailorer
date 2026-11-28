@@ -31,14 +31,14 @@ human or real credentials.
 ### Resume Tailoring
 | Status | Feature | File |
 |--------|---------|------|
-| ✅ | PDF/DOCX upload (10 MB, memory, MIME + extension) | `src/routes/resume.ts` |
-| ✅ | PDF text extraction | `src/services/file-parser.ts` |
-| ✅ | DOCX text extraction | `src/services/file-parser.ts` |
-| ✅ | OpenAI integration + validated JSON output | `src/services/openai.ts` |
-| ✅ | Deterministic mock AI output | `src/services/openai.ts` |
+| ✅ | LaTeX `.tex` upload (2 MB, UTF-8, structure validation) | `src/routes/resume.ts` |
+| ✅ | LaTeX source validation (documentclass/begin/end) | `src/services/file-parser.ts` |
+| ✅ | OpenAI integration returning a full compilable `.tex` document | `src/services/openai.ts` |
+| ✅ | Model-output validation (clamps scores, verifies LaTeX) | `src/services/openai.ts` |
+| ✅ | Deterministic mock LaTeX output | `src/services/openai.ts` |
 | ✅ | Monthly free limit (3, reset monthly) | `src/lib/usage.ts` |
-| ✅ | Tailor endpoint | `src/routes/resume.ts` → `POST /api/resume/tailor` |
-| ✅ | User-scoped history endpoint | `src/routes/resume.ts` → `GET /api/resume/history` |
+| ✅ | Tailor endpoint returning `tailoredLatex` | `src/routes/resume.ts` → `POST /api/resume/tailor` |
+| ✅ | User-scoped history with original + tailored LaTeX | `src/routes/resume.ts` → `GET /api/resume/history` |
 
 ### Payments (Lemon Squeezy)
 | Status | Feature | File |
@@ -60,7 +60,7 @@ human or real credentials.
 | ✅ | Health check | `src/app.ts` → `GET /api/health` |
 | ✅ | Auth/resume/payment routes mounted | `src/app.ts` |
 | ✅ | Consistent error handler | `src/middleware/error-handler.ts` |
-| ✅ | 125 Vitest tests (no live DB/network) | `src/**/*.test.ts` |
+| ✅ | 128 Vitest tests (no live DB/network) | `src/**/*.test.ts` |
 
 ---
 
@@ -72,7 +72,9 @@ human or real credentials.
 | ✅ | React + Vite + TypeScript | `vite.config.ts` |
 | ✅ | Tailwind CSS v4 via `@tailwindcss/vite` | `vite.config.ts`, `src/index.css` |
 | ✅ | Dark/light theme (class-based, persisted, system default) | `src/context/theme.ts`, `src/providers/theme-provider.tsx` |
-| ✅ | Design system (typography, surfaces, motion, focus states) | `src/index.css`, `src/lib/motion.ts` |
+| ✅ | Vercel/Linear-inspired monochrome design system (system type, hairline borders, one accent) | `src/index.css` |
+| ✅ | LaTeX code viewer with Original/Tailored tabs, line numbers, and diff count | `src/components/latex-code.tsx`, `src/components/latex-viewer.tsx` |
+| ✅ | Score panel + usage meter | `src/components/score-panel.tsx`, `src/components/usage-meter.tsx` |
 
 ### State & Utilities
 | Status | Feature | File |
@@ -80,16 +82,17 @@ human or real credentials.
 | ✅ | Auth context/provider (cookie session, 401 handling) | `src/context/auth.ts`, `src/providers/auth-provider.tsx` |
 | ✅ | API client (`credentials: include`, typed errors) | `src/lib/api.ts` |
 | ✅ | Dev-only mock transport (fixtures, no production ship) | `src/lib/mock-api.ts`, `src/mocks/` |
-| ✅ | File validation, copy/download helpers | `src/lib/upload.ts`, `src/lib/files.ts` |
+| ✅ | File validation (.tex, 2 MB, LaTeX markers), copy/download helpers | `src/lib/upload.ts`, `src/lib/files.ts` |
+| ✅ | Dependency-free LaTeX line diff | `src/lib/latex.ts` |
 | ✅ | Demo login against the local server (`VITE_DEMO_LOGIN`) | `src/lib/api.ts`, `src/pages/login-page.tsx` |
 
 ### Pages
 | Status | Feature | File |
 |--------|---------|------|
-| ✅ | Home/landing (proof sheet, how it works) | `src/pages/home-page.tsx` |
+| ✅ | Home/landing (LaTeX hero, code proof, how it works) | `src/pages/home-page.tsx` |
 | ✅ | Login (Google, demo login, error states) | `src/pages/login-page.tsx` |
 | ✅ | OAuth callback handler | `src/pages/auth-callback-page.tsx` |
-| ✅ | Dashboard (upload, job description, result) | `src/pages/dashboard-page.tsx` |
+| ✅ | Dashboard (.tex upload, job description, result, diff) | `src/pages/dashboard-page.tsx` |
 | ✅ | History list + detail | `src/pages/history-page.tsx`, `src/pages/history-detail-page.tsx` |
 | ✅ | Pricing (Free/Pro, checkout, portal) | `src/pages/pricing-page.tsx` |
 | ✅ | 404 | `src/pages/not-found-page.tsx` |
@@ -99,10 +102,8 @@ human or real credentials.
 |--------|---------|------|
 | ✅ | App shell (sticky header, nav, account menu) | `src/components/layout/app-shell.tsx` |
 | ✅ | Protected route | `src/components/protected-route.tsx` |
-| ✅ | File drop / picker | `src/components/file-drop.tsx` |
-| ✅ | Score ledger | `src/components/score-ledger.tsx` |
+| ✅ | File drop / picker (.tex only) | `src/components/file-drop.tsx` |
 | ✅ | Usage meter | `src/components/usage-meter.tsx` |
-| ✅ | Markdown document renderer | `src/components/markdown-document.tsx` |
 | ✅ | Theme toggle | `src/components/theme-toggle.tsx` |
 | ✅ | UI primitives (button, alert, empty state, spinner, page header) | `src/components/ui/` |
 
