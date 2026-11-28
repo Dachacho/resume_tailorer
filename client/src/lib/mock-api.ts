@@ -175,7 +175,7 @@ export async function mockRequest<T>(path: string, init: MockRequestInit): Promi
 
   if (path === '/api/health' && method === 'GET') {
     await delay(80)
-    return { status: 'ok', timestamp: new Date().toISOString(), mockMode: true, aiProvider: 'mock' } as T
+    return { status: 'ok', timestamp: new Date().toISOString(), mockMode: true, aiProvider: 'mock', aiModel: 'mock' } as T
   }
 
   if (path === '/api/auth/me' && method === 'GET') {

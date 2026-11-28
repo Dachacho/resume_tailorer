@@ -348,6 +348,20 @@ function getOpenCodeToken(): string | null {
   }
 }
 
+export function resolveAiModel(): string {
+  const provider = resolveAiProvider();
+
+  if (provider === 'opencode-go') {
+    return process.env.OPENCODE_GO_MODEL || 'deepseek-v4.1-flash';
+  }
+
+  if (provider === 'openai') {
+    return process.env.OPENAI_MODEL || DEFAULT_MODEL;
+  }
+
+  return 'mock';
+}
+
 export function resolveAiProvider(): AiProvider {
   const explicit = process.env.AI_PROVIDER;
 

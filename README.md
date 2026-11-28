@@ -123,8 +123,9 @@ transport (`VITE_MOCK_API=true`) is a separate dev mode for working without a
 backend; it never ships in production builds.
 
 In development, the server auto-detects the OpenCode credential stored by
-OpenCode and tailors with **OpenCode Go / DeepSeek** — no separate API key
-needed. Set `AI_PROVIDER=opencode-go` to pin it, or `AI_PROVIDER=openai` plus
+OpenCode and tailors with **OpenCode Go** — no separate API key needed. It
+defaults to DeepSeek; set `OPENCODE_GO_MODEL=gemini-4-argon` to use the included
+Gemini model, which is faster in local tests. Set `AI_PROVIDER=opencode-go` to pin it, or `AI_PROVIDER=openai` plus
 `OPENAI_API_KEY`. Provider order: explicit `AI_PROVIDER`, local OpenCode
 credential, `OPENAI_API_KEY`, then the deterministic demo pass.
 

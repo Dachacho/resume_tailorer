@@ -10,7 +10,7 @@ import {
 } from './routes/payments.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { requestLogger } from './middleware/request-logger.js';
-import { resolveAiProvider } from './services/openai.js';
+import { resolveAiModel, resolveAiProvider } from './services/openai.js';
 
 export function createApp() {
   const app = express();
@@ -45,6 +45,7 @@ export function createApp() {
       timestamp: new Date().toISOString(),
       mockMode: isMockMode(),
       aiProvider: resolveAiProvider(),
+      aiModel: resolveAiModel(),
     });
   });
 

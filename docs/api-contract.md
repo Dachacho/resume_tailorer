@@ -84,6 +84,7 @@ interface HealthResponse {
   timestamp: string;
   mockMode: boolean;
   aiProvider: 'mock' | 'openai' | 'opencode-go';
+  aiModel: string;
 }
 ```
 
@@ -212,7 +213,7 @@ Resolution order for tailoring:
 
 `opencode-go` calls the OpenAI-compatible endpoint
 `https://opencode.ai/zen/go/v1/chat/completions` with
-`OPENCODE_GO_MODEL` (default `deepseek-v4.1-flash`) and a per-request
+`OPENCODE_GO_MODEL` (default `deepseek-v4.1-flash`; `gemini-4-argon` is also included in OpenCode Go) and a per-request
 `x-opencode-session` UUID. Local OpenCode credentials are never read in
 production; set `OPENCODE_API_KEY` there.
 
