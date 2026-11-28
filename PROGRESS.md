@@ -35,7 +35,7 @@ human or real credentials.
 | ✅ | LaTeX source validation (documentclass/begin/end) | `src/services/file-parser.ts` |
 | ✅ | OpenAI integration returning a full compilable `.tex` document | `src/services/openai.ts` |
 | ✅ | Model-output validation (clamps scores, verifies LaTeX) | `src/services/openai.ts` |
-| ✅ | Deterministic mock LaTeX output | `src/services/openai.ts` |
+| ✅ | Deterministic mock relevance pass (reorders bullets, no AI call) | `src/services/openai.ts` |
 | ✅ | Monthly free limit (3, reset monthly) | `src/lib/usage.ts` |
 | ✅ | Tailor endpoint returning `tailoredLatex` | `src/routes/resume.ts` → `POST /api/resume/tailor` |
 | ✅ | User-scoped history with original + tailored LaTeX | `src/routes/resume.ts` → `GET /api/resume/history` |

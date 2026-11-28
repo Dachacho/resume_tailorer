@@ -122,6 +122,12 @@ The mock paths are disabled when `NODE_ENV=production`. The client-only fixture
 transport (`VITE_MOCK_API=true`) is a separate dev mode for working without a
 backend; it never ships in production builds.
 
+Without an OpenAI key the server runs a deterministic demo pass: it reorders
+single-line bullets by keyword overlap with the posting, preserves every fact,
+and adds comments explaining what moved. It does **not** rewrite sentences. The
+dashboard shows a **Demo mode** notice; set `OPENAI_API_KEY` and
+`MOCK_EXTERNALS=false` for real sentence-level tailoring.
+
 ## Scripts
 
 | Command | What it does |
@@ -221,6 +227,8 @@ integrates both, and verifies with tests, build, lint, and Playwright.
 - Real Google/OpenAI/Lemon Squeezy flows require credentials and a publicly
   reachable callback/webhook URL; they are implemented but were not exercised
   without keys.
+- Demo mode without an OpenAI key only reorders bullets by keyword relevance;
+  it does not rewrite sentences. Set `OPENAI_API_KEY` for real tailoring.
 - The app validates LaTeX structure but does not bundle a TeX engine, so it
   cannot guarantee the model's output compiles. Keep a local `pdflatex` or
   `tectonic` check in your workflow.
