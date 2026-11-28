@@ -1,4 +1,4 @@
-import { pgTable, text, integer, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { pgTable, text, integer, timestamp, uuid, jsonb } from 'drizzle-orm/pg-core';
 
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -32,6 +32,7 @@ export const tailoredResumes = pgTable('tailored_resumes', {
   scoreBefore: integer('score_before'),
   scoreAfter: integer('score_after'),
   resultMarkdown: text('result_markdown'),
+  suggestions: jsonb('suggestions').$type<string[]>(),
   createdAt: timestamp('created_at').defaultNow(),
 });
 

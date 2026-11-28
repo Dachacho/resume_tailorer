@@ -1,0 +1,216 @@
+# API Contract
+
+Single source of truth for the backend and frontend streams. Both sides build
+against this document; change it here first, then update both implementations in
+the same commit.
+
+Base URL (dev): `http://localhost:3001`. Client base: `VITE_API_URL`.
+
+## Conventions
+
+- JSON unless noted. Multipart only for resume upload.
+- Success responses are the documented object with HTTP 200/201.
+- Errors are always `{ "error": "human readable message" }` with
+  `400` (validation), `401` (unauthenticated), `403` (limit/forbidden),
+  `404` (not found), `413` (file too large), `429` (rate limit),
+  `502` (upstream provider failure), `500` (unexpected).
+- Auth: an httpOnly cookie named `token` (JWT, 7 days) set by the auth
+  endpoints. Clients send `credentials: "include"`. The server also accepts
+  `Authorization: Bearer <jwt>` for API clients and tests. The JWT is never put
+  in a URL.
+- Cookie flags: `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` when
+  `NODE_ENV=production`.
+- All user-scoped endpoints return only the authenticated user's data.
+- Timestamps are ISO 8601 strings.
+
+## Shared types
+
+```ts
+type Plan = 'free' | 'pro';
+
+interface User {
+  id: string;
+  email: string;
+  name: string | null;
+  avatarUrl: string | null;
+  plan: Plan;
+  tailorsUsedThisMonth: number;
+  tailorLimit: number; // 3 for free, null-equivalent unlimited for pro is 0? see note
+  createdAt?: string;
+}
+
+// tailorLimit is 3 for free users. For pro users it is also 3 but the client
+// treats plan === 'pro' as unlimited.
+
+interface TailorResult {
+  id: string;
+  scoreBefore: number; // 0-100
+  scoreAfter: number; // 0-100
+  tailoredResume: string; // markdown
+  suggestions: string[];
+  createdAt: string;
+}
+
+interface HistoryItem {
+  id: string;
+  originalFilename: string | null;
+  jobDescription: string;
+  scoreBefore: number | null;
+  scoreAfter: number | null;
+  resultMarkdown: string | null;
+  suggestions: string[] | null;
+  createdAt: string;
+}
+
+interface AuthResponse {
+  user: User;
+}
+
+interface HistoryResponse {
+  history: HistoryItem[];
+}
+
+interface CheckoutResponse {
+  url: string;
+}
+
+interface PortalResponse {
+  url: string;
+}
+
+interface HealthResponse {
+  status: 'ok';
+  timestamp: string;
+}
+```
+
+`FREE_MONTHLY_LIMIT = 3` on the server and `tailorLimit` in `User` must match.
+
+## Auth
+
+### `GET /api/auth/google`
+
+Redirects (302) to Google's consent screen. No body.
+
+### `GET /api/auth/google/callback`
+
+Handles the OAuth code, upserts the user, sets the `token` cookie, and redirects
+to `${CLIENT_URL}/auth/callback`. On failure redirects to
+`${CLIENT_URL}/login?error=<code>` (`missing_code`, `oauth_failed`, `state`).
+No token is placed in the URL. Uses a signed `state` cookie and validates it.
+
+### `POST /api/auth/dev`
+
+Mock mode only: enabled when `NODE_ENV !== 'production'` and
+`MOCK_EXTERNALS === 'true'`. Creates or reuses a demo user, sets the cookie, and
+returns `{ user }`. Returns `404` when disabled.
+
+Request: `{}` (optional `{ email?: string }` for deterministic demo users).
+
+### `GET /api/auth/me`
+
+Auth required. Returns `{ user }`. Includes `tailorsUsedThisMonth` and
+`tailorLimit`.
+
+### `POST /api/auth/logout`
+
+Auth optional. Clears the `token` cookie. Returns `{ ok: true }`.
+
+## Resume
+
+### `POST /api/resume/tailor`
+
+Auth required. `multipart/form-data`:
+
+- `resume`: PDF or DOCX, max 10 MB, required.
+- `jobDescription`: string, required, 20-20,000 characters.
+
+Pipeline: validate file -> extract text -> reject empty/scanned PDF -> check
+monthly limit -> call the AI service -> validate model JSON -> persist -> return.
+
+Response 200: `TailorResult`.
+
+Errors: `400` missing/invalid file or description, `401` unauthenticated,
+`403` monthly limit reached (`Free plan limit reached (3/month). Upgrade to Pro
+for unlimited.`), `413` file too large, `502` AI provider failure.
+
+### `GET /api/resume/history`
+
+Auth required. Query `?limit=50` (default 50, max 100). Returns
+`{ history: HistoryItem[] }`, newest first, scoped to the user.
+
+## Payments
+
+### `POST /api/payments/create-checkout`
+
+Auth required. Creates a Lemon Squeezy checkout for the Pro variant. Custom data
+must include `user_id`. Returns `{ url }`.
+
+Errors: `400` payments not configured, `401`, `500`.
+
+### `POST /api/payments/portal`
+
+Auth required. Returns `{ url }` for the Lemon Squeezy customer portal.
+
+Errors: `400` no subscription/customer id, `401`, `500`.
+
+### `POST /api/payments/webhook`
+
+No cookie auth. Raw JSON body, signature header `X-Signature` (hex HMAC-SHA256
+of the raw body with `LEMONSQUEEZY_WEBHOOK_SECRET`). Mount with
+`express.raw({ type: 'application/json' })` **before** `express.json()`.
+
+Handled events:
+
+- `subscription_created`, `subscription_updated`: upsert the subscriptions row
+  and set `users.plan` to `pro` only when status is `active` or `on_trial`;
+  otherwise downgrade to `free` for `cancelled`, `expired`, `past_due`,
+  `paused`, `unpaid`.
+- `subscription_cancelled`, `subscription_expired`: downgrade matching user to
+  `free`.
+- All handlers are idempotent (safe to replay).
+
+Responses: `200 { received: true }`; `401` invalid signature; `400` malformed
+payload.
+
+## Health
+
+### `GET /api/health`
+
+No auth. Returns `HealthResponse`.
+
+## Mock mode
+
+Server (`server/.env`):
+
+```env
+MOCK_EXTERNALS=true
+```
+
+Enabled only when `NODE_ENV !== 'production'`. When on:
+
+- `POST /api/auth/dev` is available.
+- The AI service returns deterministic mock output with plausible scores and
+  markdown; no OpenAI call.
+- Checkout returns `${CLIENT_URL}/pricing?mock_checkout=success` (or a local mock
+  URL); the portal returns `${CLIENT_URL}/pricing?mock_portal=success`.
+- Real integrations remain implemented and are selected when the flag is off.
+
+Client (`client/.env`):
+
+```env
+VITE_MOCK_API=true
+```
+
+Dev-only fixtures matching this contract, used by the frontend stream while the
+backend is in progress. Must be excluded from production builds and disabled
+for final integration testing, which runs against the real backend with
+`MOCK_EXTERNALS=true`.
+
+## Auth state on the client
+
+- On app load call `GET /api/auth/me` with `credentials: "include"`.
+- `401` means signed out; clear local user state and show the login page.
+- Login buttons call `window.location.assign(\`${API_URL}/api/auth/google\`)`
+  or, in mock mode, `POST /api/auth/dev`.
+- Logout calls `POST /api/auth/logout` then clears local state.
