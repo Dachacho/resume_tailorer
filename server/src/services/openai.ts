@@ -290,7 +290,17 @@ function createMockLatex(
   return lines.join('\n');
 }
 
-export type AiProvider = 'mock' | 'openai' | 'opencode-go';
+export type AiProvider = 'mock' | 'openai' | 'opencode-go' | 'gemini';
+
+function hasUsableKey(value: string | undefined): boolean {
+  if (!value) return false;
+  const trimmed = value.trim();
+  return (
+    trimmed.length > 0 &&
+    !trimmed.startsWith('your-') &&
+    !trimmed.startsWith('sk-your-')
+  );
+}
 
 let cachedOpenCodeToken: { token: string; expiresAt: number } | null = null;
 
@@ -302,7 +312,7 @@ let cachedOpenCodeToken: { token: string; expiresAt: number } | null = null;
  */
 function getOpenCodeToken(): string | null {
   const fromEnv = process.env.OPENCODE_API_KEY?.trim();
-  if (fromEnv) return fromEnv;
+  if (hasUsableKey(fromEnv)) return fromEnv as string;
   if (isProduction()) return null;
   if (process.env.OPENCODE_GO_AUTO_AUTH === 'false') return null;
 
@@ -359,6 +369,10 @@ export function resolveAiModel(): string {
     return process.env.OPENAI_MODEL || DEFAULT_MODEL;
   }
 
+  if (provider === 'gemini') {
+    return process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  }
+
   return 'mock';
 }
 
@@ -368,14 +382,16 @@ export function resolveAiProvider(): AiProvider {
   if (
     explicit === 'mock' ||
     explicit === 'openai' ||
-    explicit === 'opencode-go'
+    explicit === 'opencode-go' ||
+    explicit === 'gemini'
   ) {
     return explicit;
   }
 
   if (process.env.NODE_ENV === 'test') return 'mock';
+  if (hasUsableKey(process.env.GEMINI_API_KEY)) return 'gemini';
   if (getOpenCodeToken()) return 'opencode-go';
-  if (process.env.OPENAI_API_KEY) return 'openai';
+  if (hasUsableKey(process.env.OPENAI_API_KEY)) return 'openai';
 
   return 'mock';
 }
@@ -456,6 +472,77 @@ async function tailorWithOpenCodeGo(input: TailorInput): Promise<TailorOutput> {
   throw new AiProviderError();
 }
 
+async function tailorWithGemini(input: TailorInput): Promise<TailorOutput> {
+  const apiKey = process.env.GEMINI_API_KEY;
+
+  if (!apiKey) {
+    throw new AiProviderError(
+      'Gemini is not configured. Add GEMINI_API_KEY from Google AI Studio.'
+    );
+  }
+
+  const baseUrl = (
+    process.env.GEMINI_BASE_URL ||
+    'https://generativelanguage.googleapis.com/v1beta/openai'
+  ).replace(/\/+$/, '');
+  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.2,
+          max_tokens: 8000,
+          messages: [
+            { role: 'system', content: SYSTEM_PROMPT },
+            {
+              role: 'user',
+              content: `JOB DESCRIPTION:\n${input.jobDescription}\n\nLATEX RESUME:\n${input.latexSource}`,
+            },
+          ],
+        }),
+        signal: AbortSignal.timeout(120_000),
+      });
+
+      if (!response.ok) {
+        const body = await response.text().catch(() => '');
+        console.error(
+          `Gemini request failed: ${response.status} ${body.slice(0, 300)}`
+        );
+        throw new AiProviderError();
+      }
+
+      const payload = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string | null } }>;
+      };
+      const content = payload.choices?.[0]?.message?.content;
+
+      if (!content) {
+        throw new AiProviderError(INVALID_RESPONSE_MESSAGE);
+      }
+
+      return parseModelOutput(content);
+    } catch (error) {
+      lastError = error;
+      if (!(error instanceof AiProviderError)) {
+        const reason =
+          error instanceof Error ? error.message : 'unknown error';
+        console.error('Gemini transport failed:', reason);
+      }
+    }
+  }
+
+  if (lastError instanceof AiProviderError) throw lastError;
+  throw new AiProviderError();
+}
+
 async function tailorWithOpenAI(input: TailorInput): Promise<TailorOutput> {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
@@ -514,6 +601,10 @@ export async function tailorResume(input: TailorInput): Promise<TailorOutput> {
 
   if (provider === 'opencode-go') {
     return tailorWithOpenCodeGo(input);
+  }
+
+  if (provider === 'gemini') {
+    return tailorWithGemini(input);
   }
 
   return tailorWithOpenAI(input);

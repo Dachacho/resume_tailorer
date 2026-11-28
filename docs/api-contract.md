@@ -83,7 +83,7 @@ interface HealthResponse {
   status: 'ok';
   timestamp: string;
   mockMode: boolean;
-  aiProvider: 'mock' | 'openai' | 'opencode-go';
+  aiProvider: 'mock' | 'openai' | 'opencode-go' | 'gemini';
   aiModel: string;
 }
 ```
@@ -205,11 +205,13 @@ AI rewrite.
 
 Resolution order for tailoring:
 
-1. Explicit `AI_PROVIDER` (`mock`, `openai`, or `opencode-go`).
-2. Development only: the OpenCode credential stored locally by OpenCode, which
+1. Explicit `AI_PROVIDER` (`mock`, `openai`, `opencode-go`, or `gemini`).
+2. `GEMINI_API_KEY`, which selects `gemini` (Google AI Studio, OpenAI-compatible
+   endpoint at `https://generativelanguage.googleapis.com/v1beta/openai`).
+3. Development only: the OpenCode credential stored locally by OpenCode, which
    selects `opencode-go` (DeepSeek by default).
-3. `OPENAI_API_KEY`, which selects `openai`.
-4. The deterministic mock relevance pass.
+4. `OPENAI_API_KEY`, which selects `openai`.
+5. The deterministic mock relevance pass.
 
 `opencode-go` calls the OpenAI-compatible endpoint
 `https://opencode.ai/zen/go/v1/chat/completions` with

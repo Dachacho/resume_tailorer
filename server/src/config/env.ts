@@ -24,6 +24,8 @@ const envSchema = z.object({
     .url()
     .default('https://opencode.ai/zen/go/v1'),
   OPENCODE_GO_MODEL: z.string().trim().min(1).default('deepseek-v4.1-flash'),
+  GEMINI_API_KEY: z.string().trim().min(1).optional(),
+  GEMINI_MODEL: z.string().trim().min(1).default('gemini-2.5-flash'),
   LEMONSQUEEZY_API_KEY: z.string().trim().min(1).optional(),
   LEMONSQUEEZY_STORE_ID: z.string().trim().min(1).optional(),
   LEMONSQUEEZY_PRO_VARIANT_ID: z.string().trim().min(1).optional(),
@@ -96,9 +98,13 @@ export function validateEnv(source: NodeJS.ProcessEnv = process.env): Env {
         'GOOGLE_CLIENT_SECRET is required unless MOCK_EXTERNALS=true.'
       );
     }
-    if (!hasRealValue(env.OPENAI_API_KEY) && !hasRealValue(env.OPENCODE_API_KEY)) {
+    if (
+      !hasRealValue(env.OPENAI_API_KEY) &&
+      !hasRealValue(env.OPENCODE_API_KEY) &&
+      !hasRealValue(env.GEMINI_API_KEY)
+    ) {
       problems.push(
-        'OPENAI_API_KEY or OPENCODE_API_KEY is required unless MOCK_EXTERNALS=true.'
+        'OPENAI_API_KEY, OPENCODE_API_KEY, or GEMINI_API_KEY is required unless MOCK_EXTERNALS=true.'
       );
     }
   }

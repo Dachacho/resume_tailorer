@@ -11,7 +11,7 @@ subscription.
 - **Backend:** Node.js + Express 4 (ESM) + TypeScript
 - **Database:** PostgreSQL 16 + Drizzle ORM
 - **Auth:** Google OAuth → httpOnly JWT cookie (Bearer also accepted)
-- **AI:** OpenAI or OpenCode Go (DeepSeek), returning a validated LaTeX document
+- **AI:** OpenAI, OpenCode Go, or Google AI Studio, returning a validated LaTeX document
 - **Payments:** Lemon Squeezy subscriptions + webhooks
 - **Tests:** Vitest + Supertest (server), Playwright MCP (UI checks)
 
@@ -125,8 +125,22 @@ backend; it never ships in production builds.
 In development, the server auto-detects the OpenCode credential stored by
 OpenCode and tailors with **OpenCode Go** — no separate API key needed. It
 defaults to DeepSeek; set `OPENCODE_GO_MODEL=gemini-4-argon` to use the included
-Gemini model, which is faster in local tests. Set `AI_PROVIDER=opencode-go` to pin it, or `AI_PROVIDER=openai` plus
-`OPENAI_API_KEY`. Provider order: explicit `AI_PROVIDER`, local OpenCode
+Gemini model, which is faster in local tests.
+
+To use a **free Google AI Studio key** instead:
+
+1. Open https://aistudio.google.com/apikey while signed in to Google.
+2. Create an API key (free tier) and copy it.
+3. Put it in `server/.env`:
+
+   ```env
+   GEMINI_API_KEY=AIza...
+   GEMINI_MODEL=gemini-2.5-flash
+   ```
+
+4. Restart the server.
+
+Provider order: explicit `AI_PROVIDER`, `GEMINI_API_KEY`, local OpenCode
 credential, `OPENAI_API_KEY`, then the deterministic demo pass.
 
 Without any AI provider the server runs a demo relevance pass: it reorders

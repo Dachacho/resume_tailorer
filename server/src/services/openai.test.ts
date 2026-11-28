@@ -220,6 +220,34 @@ describe('openai service', () => {
       expect(body.response_format).toEqual({ type: 'json_object' });
     });
 
+
+    it('routes to Gemini with the Google AI Studio key', async () => {
+      vi.stubEnv('AI_PROVIDER', 'gemini');
+      vi.stubEnv('GEMINI_API_KEY', 'AIza_test_key');
+      vi.stubEnv('GEMINI_BASE_URL', 'https://example.test/v1beta/openai');
+      vi.stubEnv('GEMINI_MODEL', 'gemini-2.5-flash');
+
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          choices: [{ message: { content: JSON.stringify(validOutput) } }],
+        }),
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const result = await tailorResume(input);
+
+      expect(result).toEqual(validOutput);
+      const [url, init] = fetchMock.mock.calls[0] as [
+        string,
+        { headers: Record<string, string>; body: string },
+      ];
+      expect(url).toBe('https://example.test/v1beta/openai/chat/completions');
+      expect(init.headers.Authorization).toBe('Bearer AIza_test_key');
+      const body = JSON.parse(init.body) as { model: string };
+      expect(body.model).toBe('gemini-2.5-flash');
+    });
+
     it('wraps OpenCode Go failures in a 502', async () => {
       vi.stubEnv('AI_PROVIDER', 'opencode-go');
       vi.stubEnv('OPENCODE_API_KEY', 'st_test_token');

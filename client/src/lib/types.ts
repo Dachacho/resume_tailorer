@@ -52,6 +52,6 @@ export interface HealthResponse {
   status: 'ok'
   timestamp: string
   mockMode: boolean
-  aiProvider: 'mock' | 'openai' | 'opencode-go'
+  aiProvider: 'mock' | 'openai' | 'opencode-go' | 'gemini'
   aiModel: string
 }
