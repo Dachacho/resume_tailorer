@@ -106,7 +106,11 @@ This file tracks what features have been implemented, where they live, and what'
 |--------|---------|------|
 | ✅ | Docker Compose (PostgreSQL) | `docker-compose.yml` |
 | ✅ | Root package.json (workspaces) | `package.json` |
-| ✅ | Cursor rules | `.cursor/rules/*.mdc` |
+| ✅ | Agent guidelines | `AGENTS.md` |
+| ✅ | One-shot goal brief (for the built-in `/goal`) | `GOAL.md` |
+| ✅ | Parallel build + git checkpoint rules | `AGENTS.md`, `GOAL.md` |
+| ✅ | Playwright MCP (headless Chromium) | `opencode.json` |
+| ✅ | Design skills (`frontend-design`, `apple-design`) | `.opencode/skills/` |
 | ✅ | Environment example | `server/.env.example` |
 | ⏳ | Start Docker | `docker-compose up -d` |
 
@@ -122,7 +126,10 @@ This file tracks what features have been implemented, where they live, and what'
 
 ## Next Steps
 
-1. Start Docker Desktop and run `docker-compose up -d`
+Run OpenCode's built-in `/goal` with the short objective from `GOAL.md` to work
+through this list in one autonomous pass, or do them manually:
+
+1. Start Docker Desktop and run `docker compose up -d`
 2. Run database migrations: `cd server && npm run db:generate && npm run db:migrate`
 3. Set up Google OAuth credentials at https://console.cloud.google.com
 4. Update `server/.env` with real Google OAuth credentials

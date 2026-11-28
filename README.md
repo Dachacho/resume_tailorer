@@ -18,7 +18,11 @@ A full-stack web application where users sign up with Google, upload resumes (PD
 ├── server/              # Express backend
 ├── docker-compose.yml   # PostgreSQL for local dev
 ├── package.json         # Root workspace config
-└── .cursor/rules/       # AI coding guidelines
+├── AGENTS.md            # Agent/coding guidelines
+├── PROGRESS.md          # Implementation status
+├── GOAL.md              # One-shot objective for the built-in /goal
+├── opencode.json        # Playwright MCP config
+└── .opencode/skills/    # frontend-design + apple-design skills
 ```
 
 ## Prerequisites
@@ -32,7 +36,7 @@ A full-stack web application where users sign up with Google, upload resumes (PD
 ### 1. Start the database
 
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
 
 ### 2. Install dependencies
@@ -64,12 +68,19 @@ LEMONSQUEEZY_PRO_VARIANT_ID=your-variant-id
 LEMONSQUEEZY_WEBHOOK_SECRET=your-webhook-secret
 
 CLIENT_URL=http://localhost:5173
+
+# Optional: run without real Google/OpenAI/Lemon Squeezy credentials
+# (dev only; never enable in production)
+MOCK_EXTERNALS=true
 ```
 
 Create `client/.env`:
 
 ```env
 VITE_API_URL=http://localhost:3001
+
+# Optional: use contract-shaped fixtures while the backend is in progress
+VITE_MOCK_API=true
 ```
 
 ### 4. Run database migrations
@@ -92,6 +103,35 @@ Or separately:
 npm run dev:client  # http://localhost:5173
 npm run dev:server  # http://localhost:3001
 ```
+
+## One-shot build with `/goal`
+
+OpenCode V2 has a built-in `/goal` that keeps working until a reviewer confirms
+the objective is met (`/goal pause`, `/goal resume`, `/goal clear`). This repo
+does not override it.
+
+Copy the short objective from [`GOAL.md`](./GOAL.md) and run:
+
+```text
+/goal <short objective from GOAL.md>
+```
+
+The orchestrator defines the API contract first, then runs backend and frontend
+as two parallel `general` subagents (separate git worktrees only if needed),
+integrates both, and verifies with tests, build, lint, and a Playwright
+end-to-end pass. `GOAL.md` holds the full plan and git checkpoint/recovery
+rules; `AGENTS.md` holds the standing conventions.
+
+## Agent tooling
+
+- **Playwright MCP** (`opencode.json`) is connected and runs headless Chromium.
+  Agents use it to exercise the UI at 375px/1280px in light and dark mode,
+  inspect console errors, and take screenshots.
+- **Skills** in `.opencode/skills/`:
+  - `frontend-design` — distinctive visual identity, typography, and avoiding
+    templated defaults.
+  - `apple-design` — fluid motion, springs, interruptibility, depth, and
+    reduced-motion behavior.
 
 ## API Endpoints
 
