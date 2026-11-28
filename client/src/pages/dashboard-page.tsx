@@ -66,7 +66,7 @@ export function DashboardPage() {
     let active = true
     getHealth()
       .then((health) => {
-        if (active) setDemoMode(health.mockMode)
+        if (active) setDemoMode(health.aiProvider === 'mock')
       })
       .catch(() => undefined)
     return () => {
@@ -285,9 +285,8 @@ export function DashboardPage() {
           {demoMode ? (
             <Alert tone="info" title="Demo mode" className="mt-5 max-w-3xl">
               This server reorders bullets by keyword relevance instead of rewriting them with AI.
-              Add <code className="font-mono text-[11px]">OPENAI_API_KEY</code> and set{' '}
-              <code className="font-mono text-[11px]">MOCK_EXTERNALS=false</code> for sentence-level
-              tailoring.
+              Add <code className="font-mono text-[11px]">OPENAI_API_KEY</code> or an OpenCode Go
+              credential for sentence-level tailoring.
             </Alert>
           ) : null}
 

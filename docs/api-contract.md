@@ -83,6 +83,7 @@ interface HealthResponse {
   status: 'ok';
   timestamp: string;
   mockMode: boolean;
+  aiProvider: 'mock' | 'openai' | 'opencode-go';
 }
 ```
 
@@ -194,8 +195,26 @@ payload.
 ### `GET /api/health`
 
 No auth. Returns `HealthResponse`. `mockMode` is true when the server is running
-with `MOCK_EXTERNALS=true` outside production; the client uses it to explain
-that tailoring is a deterministic relevance pass rather than an AI rewrite.
+with `MOCK_EXTERNALS=true` outside production (dev login and mock payments).
+`aiProvider` reports which tailoring backend is active; when it is `mock`, the
+client explains that tailoring is a deterministic relevance pass rather than an
+AI rewrite.
+
+## AI provider
+
+Resolution order for tailoring:
+
+1. Explicit `AI_PROVIDER` (`mock`, `openai`, or `opencode-go`).
+2. Development only: the OpenCode credential stored locally by OpenCode, which
+   selects `opencode-go` (DeepSeek by default).
+3. `OPENAI_API_KEY`, which selects `openai`.
+4. The deterministic mock relevance pass.
+
+`opencode-go` calls the OpenAI-compatible endpoint
+`https://opencode.ai/zen/go/v1/chat/completions` with
+`OPENCODE_GO_MODEL` (default `deepseek-v4.1-flash`) and a per-request
+`x-opencode-session` UUID. Local OpenCode credentials are never read in
+production; set `OPENCODE_API_KEY` there.
 
 ## Mock mode
 

@@ -1,6 +1,10 @@
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
 import OpenAI from 'openai';
 import { z } from 'zod';
-import { isMockMode } from '../config/env.js';
+import { isProduction } from '../config/env.js';
 import { AiProviderError } from '../lib/errors.js';
 
 export interface TailorInput {
@@ -37,7 +41,10 @@ Rules:
 - Return the FULL, complete, compilable LaTeX document, including the preamble and \\documentclass.
 - Preserve the preamble, packages, custom commands, macros, fonts, and layout commands unless a change is strictly required to compile.
 - Only change resume content: reorder sections and bullets so the most relevant experience leads, reword for clarity and impact, and mirror keywords from the job description where the candidate's real experience supports them.
+- Keep experience entries in reverse-chronological order, most recent first.
 - Never invent employers, job titles, dates, degrees, certifications, metrics, skills, or experience that are not in the original document.
+- Never add availability, shift, relocation, visa, language, or soft-skill claims unless they already appear in the original resume.
+- If you add a summary, describe the candidate at their actual level. Do not call them junior, senior, or a lead unless the original resume already establishes that level.
 - Keep it truthful, ATS-friendly, and valid LaTeX. Escape special characters correctly.
 - Do not wrap the LaTeX in Markdown fences and do not add commentary outside the JSON response.
 - Score honestly: scoreBefore is how well the original resume matches the job, scoreAfter is the tailored version's match. Both are integers from 0 to 100.
@@ -283,23 +290,163 @@ function createMockLatex(
   return lines.join('\n');
 }
 
-export async function tailorResume(input: TailorInput): Promise<TailorOutput> {
-  if (isMockMode()) {
-    return {
-      scoreBefore: 58,
-      scoreAfter: 87,
-      tailoredLatex: createMockLatex(
-        input.latexSource,
-        input.jobDescription
-      ),
-      suggestions: [...MOCK_SUGGESTIONS],
-    };
+export type AiProvider = 'mock' | 'openai' | 'opencode-go';
+
+let cachedOpenCodeToken: { token: string; expiresAt: number } | null = null;
+
+/**
+ * Reads the OpenCode Go credential that OpenCode stores locally. This makes
+ * the local demo work with the user's OpenCode subscription without asking
+ * them to copy a key. Never used in production, and can be disabled with
+ * OPENCODE_GO_AUTO_AUTH=false.
+ */
+function getOpenCodeToken(): string | null {
+  const fromEnv = process.env.OPENCODE_API_KEY?.trim();
+  if (fromEnv) return fromEnv;
+  if (isProduction()) return null;
+  if (process.env.OPENCODE_GO_AUTO_AUTH === 'false') return null;
+
+  if (cachedOpenCodeToken && cachedOpenCodeToken.expiresAt > Date.now()) {
+    return cachedOpenCodeToken.token;
   }
 
+  const dbPath = path.join(
+    os.homedir(),
+    '.local',
+    'share',
+    'opencode',
+    'opencode.db'
+  );
+
+  try {
+    const token = execFileSync(
+      'sqlite3',
+      [
+        '-readonly',
+        dbPath,
+        "SELECT json_extract(value,'$.access') || '|' || json_extract(value,'$.expires') FROM credential WHERE integration_id='opencode' AND active=1 LIMIT 1",
+      ],
+      { encoding: 'utf8', timeout: 2000 }
+    ).trim();
+
+    const [accessToken, expiresRaw] = token.split('|');
+    const expiresAt = Number(expiresRaw);
+
+    if (!accessToken) return null;
+    if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) return null;
+
+    cachedOpenCodeToken = {
+      token: accessToken,
+      expiresAt: Math.min(
+        Date.now() + 5 * 60 * 1000,
+        Number.isFinite(expiresAt) ? expiresAt : Number.POSITIVE_INFINITY
+      ),
+    };
+    return accessToken;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveAiProvider(): AiProvider {
+  const explicit = process.env.AI_PROVIDER;
+
+  if (
+    explicit === 'mock' ||
+    explicit === 'openai' ||
+    explicit === 'opencode-go'
+  ) {
+    return explicit;
+  }
+
+  if (process.env.NODE_ENV === 'test') return 'mock';
+  if (getOpenCodeToken()) return 'opencode-go';
+  if (process.env.OPENAI_API_KEY) return 'openai';
+
+  return 'mock';
+}
+
+async function tailorWithOpenCodeGo(input: TailorInput): Promise<TailorOutput> {
+  const token = getOpenCodeToken();
+
+  if (!token) {
+    throw new AiProviderError(
+      'OpenCode Go is not configured. Sign in to OpenCode or set OPENCODE_API_KEY.'
+    );
+  }
+
+  const baseUrl = (
+    process.env.OPENCODE_GO_BASE_URL || 'https://opencode.ai/zen/go/v1'
+  ).replace(/\/+$/, '');
+  const model = process.env.OPENCODE_GO_MODEL || 'deepseek-v4.1-flash';
+
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'x-opencode-session': randomUUID(),
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.2,
+          max_tokens: 8000,
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: SYSTEM_PROMPT },
+            {
+              role: 'user',
+              content: `JOB DESCRIPTION:\n${input.jobDescription}\n\nLATEX RESUME:\n${input.latexSource}`,
+            },
+          ],
+        }),
+        signal: AbortSignal.timeout(120_000),
+      });
+
+      if (!response.ok) {
+        const body = await response.text().catch(() => '');
+        console.error(
+          `OpenCode Go request failed: ${response.status} ${body.slice(0, 300)}`
+        );
+        if (response.status === 401 || response.status === 403) {
+          cachedOpenCodeToken = null;
+        }
+        throw new AiProviderError();
+      }
+
+      const payload = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string | null } }>;
+      };
+      const content = payload.choices?.[0]?.message?.content;
+
+      if (!content) {
+        throw new AiProviderError(INVALID_RESPONSE_MESSAGE);
+      }
+
+      return parseModelOutput(content);
+    } catch (error) {
+      lastError = error;
+      if (!(error instanceof AiProviderError)) {
+        const reason =
+          error instanceof Error ? error.message : 'unknown error';
+        console.error('OpenCode Go transport failed:', reason);
+      }
+    }
+  }
+
+  if (lastError instanceof AiProviderError) throw lastError;
+  throw new AiProviderError();
+}
+
+async function tailorWithOpenAI(input: TailorInput): Promise<TailorOutput> {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
     throw new AiProviderError(
-      'The AI service is not configured. Add OPENAI_API_KEY or enable MOCK_EXTERNALS.'
+      'The AI service is not configured. Add OPENAI_API_KEY or enable OpenCode Go.'
     );
   }
 
@@ -334,4 +481,26 @@ export async function tailorResume(input: TailorInput): Promise<TailorOutput> {
     console.error('OpenAI tailoring request failed:', reason);
     throw new AiProviderError();
   }
+}
+
+export async function tailorResume(input: TailorInput): Promise<TailorOutput> {
+  const provider = resolveAiProvider();
+
+  if (provider === 'mock') {
+    return {
+      scoreBefore: 58,
+      scoreAfter: 87,
+      tailoredLatex: createMockLatex(
+        input.latexSource,
+        input.jobDescription
+      ),
+      suggestions: [...MOCK_SUGGESTIONS],
+    };
+  }
+
+  if (provider === 'opencode-go') {
+    return tailorWithOpenCodeGo(input);
+  }
+
+  return tailorWithOpenAI(input);
 }

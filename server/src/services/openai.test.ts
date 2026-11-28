@@ -35,11 +35,13 @@ describe('openai service', () => {
     vi.stubEnv('NODE_ENV', 'test');
     vi.stubEnv('OPENAI_API_KEY', 'test-key');
     vi.stubEnv('OPENAI_MODEL', 'test-model');
+    vi.stubEnv('AI_PROVIDER', 'openai');
     createMock.mockReset();
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   });
 
   describe('parseModelOutput', () => {
@@ -132,6 +134,7 @@ describe('openai service', () => {
   describe('tailorResume', () => {
     it('returns deterministic mock LaTeX without calling OpenAI', async () => {
       vi.stubEnv('MOCK_EXTERNALS', 'true');
+      vi.stubEnv('AI_PROVIDER', 'mock');
 
       const mockSource = [
         '\\documentclass{article}',
@@ -181,6 +184,68 @@ describe('openai service', () => {
       expect(JSON.stringify(request.messages)).toContain('LATEX RESUME');
     });
 
+
+    it('routes to OpenCode Go, sends the session header, and parses the result', async () => {
+      vi.stubEnv('AI_PROVIDER', 'opencode-go');
+      vi.stubEnv('OPENCODE_API_KEY', 'st_test_token');
+      vi.stubEnv('OPENCODE_GO_BASE_URL', 'https://example.test/zen/go/v1');
+      vi.stubEnv('OPENCODE_GO_MODEL', 'deepseek-v4.1-flash');
+
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          choices: [{ message: { content: JSON.stringify(validOutput) } }],
+        }),
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const result = await tailorResume(input);
+
+      expect(result).toEqual(validOutput);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0] as [
+        string,
+        { headers: Record<string, string>; body: string },
+      ];
+      expect(url).toBe('https://example.test/zen/go/v1/chat/completions');
+      expect(init.headers.Authorization).toBe('Bearer st_test_token');
+      expect(init.headers['x-opencode-session']).toMatch(
+        /^[0-9a-f-]{36}$/
+      );
+      const body = JSON.parse(init.body) as {
+        model: string;
+        response_format: { type: string };
+      };
+      expect(body.model).toBe('deepseek-v4.1-flash');
+      expect(body.response_format).toEqual({ type: 'json_object' });
+    });
+
+    it('wraps OpenCode Go failures in a 502', async () => {
+      vi.stubEnv('AI_PROVIDER', 'opencode-go');
+      vi.stubEnv('OPENCODE_API_KEY', 'st_test_token');
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 429,
+          text: async () => 'rate limited',
+        })
+      );
+
+      await expect(tailorResume(input)).rejects.toMatchObject({
+        status: 502,
+      });
+    });
+
+    it('fails clearly when OpenCode Go has no credential', async () => {
+      vi.stubEnv('AI_PROVIDER', 'opencode-go');
+      vi.stubEnv('OPENCODE_GO_AUTO_AUTH', 'false');
+
+      await expect(tailorResume(input)).rejects.toMatchObject({
+        status: 502,
+        message: expect.stringContaining('OpenCode Go is not configured'),
+      });
+    });
     it('wraps provider failures in a 502 AiProviderError', async () => {
       createMock.mockRejectedValue(new Error('rate limited'));
 

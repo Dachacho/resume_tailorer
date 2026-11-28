@@ -52,4 +52,5 @@ export interface HealthResponse {
   status: 'ok'
   timestamp: string
   mockMode: boolean
+  aiProvider: 'mock' | 'openai' | 'opencode-go'
 }
