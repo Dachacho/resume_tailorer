@@ -1,0 +1,1 @@
+Wrong file type used to check upload validation.

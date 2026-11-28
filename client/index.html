@@ -4,7 +4,34 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>client</title>
+    <meta
+      name="description"
+      content="Tailor your resume to a specific job description. Match scores before and after, honest rewrites, and a draft you can copy or download."
+    />
+    <meta name="theme-color" content="#ECEEEB" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0D1012" media="(prefers-color-scheme: dark)" />
+    <title>Resume Tailorer — a resume written for the job</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400..700;1,400..700&family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      ;(() => {
+        try {
+          const stored = localStorage.getItem('rt-theme')
+          const dark =
+            stored === 'dark' ||
+            (stored !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+          const root = document.documentElement
+          root.classList.toggle('dark', dark)
+          root.style.colorScheme = dark ? 'dark' : 'light'
+        } catch {
+          // Theme preference is optional; the system default still applies.
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>
