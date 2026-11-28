@@ -138,7 +138,7 @@ To use a **free Google AI Studio key** instead:
    GEMINI_MODEL=gemini-2.5-flash
    ```
 
-4. Restart the server.
+4. Restart the server. Free-tier keys can be slow or rate-limited; `gemini-2.5-flash` is the tested default.
 
 Provider order: explicit `AI_PROVIDER`, `GEMINI_API_KEY`, local OpenCode
 credential, `OPENAI_API_KEY`, then the deterministic demo pass.

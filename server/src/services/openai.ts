@@ -35,7 +35,7 @@ const INVALID_RESPONSE_MESSAGE =
 const INVALID_LATEX_MESSAGE =
   'The AI service returned invalid LaTeX. Your original file was not changed. Please try again.';
 
-const SYSTEM_PROMPT = `You are an expert LaTeX resume editor who tailors resumes to a specific job description.
+const TAILORING_RULES = `You are an expert LaTeX resume editor who tailors resumes to a specific job description.
 
 Rules:
 - Return the FULL, complete, compilable LaTeX document, including the preamble and \\documentclass.
@@ -45,10 +45,13 @@ Rules:
 - Keep experience entries in reverse-chronological order, most recent first.
 - Never invent employers, job titles, dates, degrees, certifications, metrics, skills, or experience that are not in the original document.
 - Never add availability, shift, relocation, visa, language, or soft-skill claims unless they already appear in the original resume.
+- Do not use the words junior, senior, lead, eager, passionate, enthusiastic, mindset, available, fluent, or team player unless they already appear in the original resume.
 - If you add a summary, describe the candidate at their actual level. Do not call them junior, senior, or a lead unless the original resume already establishes that level.
 - Keep it truthful, ATS-friendly, and valid LaTeX. Escape special characters correctly.
 - Do not wrap the LaTeX in Markdown fences and do not add commentary outside the JSON response.
-- Score honestly: scoreBefore is how well the original resume matches the job, scoreAfter is the tailored version's match. Both are integers from 0 to 100.
+- Score honestly: scoreBefore is how well the original resume matches the job, scoreAfter is the tailored version's match. Both are integers from 0 to 100.`;
+
+const SYSTEM_PROMPT = `${TAILORING_RULES}
 
 Return ONLY a JSON object with this exact shape:
 {
@@ -57,6 +60,18 @@ Return ONLY a JSON object with this exact shape:
   "tailoredLatex": "full compilable LaTeX document as a JSON string",
   "suggestions": ["short actionable suggestion", "..."]
 }`;
+
+const GEMINI_SYSTEM_PROMPT = `${TAILORING_RULES}
+
+Return exactly this plain-text format, with no Markdown fences and no commentary:
+SCORE_BEFORE: <integer 0-100>
+SCORE_AFTER: <integer 0-100>
+SUGGESTIONS:
+- <short actionable suggestion>
+- <short actionable suggestion>
+LATEX:
+<full compilable LaTeX document>
+END_LATEX`;
 
 function stripJsonFence(content: string): string {
   const trimmed = content.trim();
@@ -103,6 +118,21 @@ function countMacro(text: string, macro: string): number {
   return (text.match(new RegExp(`\\\\${macro}\\b`, 'g')) ?? []).length;
 }
 
+function preservePreamble(
+  sourceLatex: string,
+  tailoredLatex: string
+): string {
+  const sourceBody = sourceLatex.indexOf('\\begin{document}');
+  const tailoredBody = tailoredLatex.indexOf('\\begin{document}');
+
+  if (sourceBody === -1 || tailoredBody === -1) return tailoredLatex;
+
+  return (
+    sourceLatex.slice(0, sourceBody) +
+    tailoredLatex.slice(tailoredBody)
+  );
+}
+
 function ensureContentPreserved(
   sourceLatex: string,
   tailoredLatex: string
@@ -119,6 +149,71 @@ function ensureContentPreserved(
       );
     }
   }
+}
+
+export function parseGeminiOutput(
+  content: string,
+  sourceLatex?: string
+): TailorOutput {
+  if (content.trim().startsWith('{')) {
+    return parseModelOutput(content, sourceLatex);
+  }
+
+  const latexMatch = content.match(
+    /LATEX:\s*\n([\s\S]*?)\n\s*END_LATEX/i
+  );
+
+  if (!latexMatch) {
+    throw new AiProviderError(INVALID_RESPONSE_MESSAGE);
+  }
+
+  const tailoredLatex = sourceLatex
+    ? preservePreamble(
+        sourceLatex,
+        stripLatexFence((latexMatch[1] as string).trim())
+      )
+    : stripLatexFence((latexMatch[1] as string).trim());
+  const scoreBefore = Number(
+    content.match(/SCORE_BEFORE:\s*(\d+)/i)?.[1]
+  );
+  const scoreAfter = Number(
+    content.match(/SCORE_AFTER:\s*(\d+)/i)?.[1]
+  );
+
+  if (
+    Number.isNaN(scoreBefore) ||
+    Number.isNaN(scoreAfter) ||
+    tailoredLatex.length === 0
+  ) {
+    throw new AiProviderError(INVALID_RESPONSE_MESSAGE);
+  }
+
+  const suggestionsBlock =
+    content.match(/SUGGESTIONS:\s*\n([\s\S]*?)\n\s*LATEX:/i)?.[1] ?? '';
+  const suggestions = suggestionsBlock
+    .split('\n')
+    .map((line) => line.replace(/^\s*[-*]\s*/, '').trim())
+    .filter((line) => line.length > 0)
+    .slice(0, MAX_SUGGESTIONS);
+
+  if (suggestions.length === 0) {
+    throw new AiProviderError(INVALID_RESPONSE_MESSAGE);
+  }
+
+  if (!isValidLatexDocument(tailoredLatex)) {
+    throw new AiProviderError(INVALID_LATEX_MESSAGE);
+  }
+
+  if (sourceLatex) {
+    ensureContentPreserved(sourceLatex, tailoredLatex);
+  }
+
+  return {
+    scoreBefore: clampScore(scoreBefore),
+    scoreAfter: clampScore(scoreAfter),
+    tailoredLatex,
+    suggestions,
+  };
 }
 
 export function parseModelOutput(
@@ -139,7 +234,12 @@ export function parseModelOutput(
     throw new AiProviderError(INVALID_RESPONSE_MESSAGE);
   }
 
-  const tailoredLatex = stripLatexFence(parsed.data.tailoredLatex);
+  const tailoredLatex = sourceLatex
+    ? preservePreamble(
+        sourceLatex,
+        stripLatexFence(parsed.data.tailoredLatex)
+      )
+    : stripLatexFence(parsed.data.tailoredLatex);
 
   const suggestions = parsed.data.suggestions
     .map((suggestion) => suggestion.trim())
@@ -529,16 +629,16 @@ async function tailorWithGemini(input: TailorInput): Promise<TailorOutput> {
         body: JSON.stringify({
           model,
           temperature: 0.2,
-          max_tokens: 8000,
+          max_tokens: 16000,
           messages: [
-            { role: 'system', content: SYSTEM_PROMPT },
+            { role: 'system', content: GEMINI_SYSTEM_PROMPT },
             {
               role: 'user',
               content: `JOB DESCRIPTION:\n${input.jobDescription}\n\nLATEX RESUME:\n${input.latexSource}`,
             },
           ],
         }),
-        signal: AbortSignal.timeout(120_000),
+        signal: AbortSignal.timeout(240_000),
       });
 
       if (!response.ok) {
@@ -558,7 +658,7 @@ async function tailorWithGemini(input: TailorInput): Promise<TailorOutput> {
         throw new AiProviderError(INVALID_RESPONSE_MESSAGE);
       }
 
-      return parseModelOutput(content, input.latexSource);
+      return parseGeminiOutput(content, input.latexSource);
     } catch (error) {
       lastError = error;
       if (!(error instanceof AiProviderError)) {

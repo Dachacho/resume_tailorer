@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseModelOutput, tailorResume } from './openai.js';
+import { parseGeminiOutput, parseModelOutput, tailorResume } from './openai.js';
 import { AiProviderError } from '../lib/errors.js';
 
 const { createMock } = vi.hoisted(() => ({ createMock: vi.fn() }));
@@ -49,6 +49,55 @@ describe('openai service', () => {
       const result = parseModelOutput(JSON.stringify(validOutput));
 
       expect(result).toEqual(validOutput);
+    });
+
+
+    it('parses the Gemini plain-text format', () => {
+      const content = [
+        'SCORE_BEFORE: 51',
+        'SCORE_AFTER: 84',
+        'SUGGESTIONS:',
+        '- Lead with the PostgreSQL work.',
+        '- Mirror the posting keywords.',
+        'LATEX:',
+        validLatex,
+        'END_LATEX',
+      ].join('\n');
+
+      const result = parseGeminiOutput(content, validLatex);
+
+      expect(result.scoreBefore).toBe(51);
+      expect(result.scoreAfter).toBe(84);
+      expect(result.tailoredLatex).toBe(validLatex);
+      expect(result.suggestions).toHaveLength(2);
+    });
+
+
+    it('keeps the original preamble exactly', () => {
+      const source = [
+        '\\documentclass{article}',
+        '\\usepackage[dvipsnames]{color}',
+        '\\begin{document}',
+        'Old body',
+        '\\end{document}',
+      ].join('\n');
+      const changedPreamble = [
+        '\\documentclass{article}',
+        '\\usepackage[dvipsNames]{color}',
+        '\\begin{document}',
+        'New body',
+        '\\end{document}',
+      ].join('\n');
+
+      const result = parseModelOutput(
+        JSON.stringify({ ...validOutput, tailoredLatex: changedPreamble }),
+        source
+      );
+
+      expect(result.tailoredLatex).toContain(
+        '\\usepackage[dvipsnames]{color}'
+      );
+      expect(result.tailoredLatex).not.toContain('dvipsNames');
     });
 
     it('strips a JSON code fence from the model response', () => {
