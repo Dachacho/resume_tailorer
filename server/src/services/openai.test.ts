@@ -119,6 +119,30 @@ describe('openai service', () => {
       ).toThrow(AiProviderError);
     });
 
+
+    it('rejects output that deleted resume bullets', () => {
+      const source = [
+        '\\documentclass{article}',
+        '\\begin{document}',
+        '\\resumeItem{First bullet}',
+        '\\resumeItem{Second bullet}',
+        '\\end{document}',
+      ].join('\n');
+      const missingBullet = [
+        '\\documentclass{article}',
+        '\\begin{document}',
+        '\\resumeItem{First bullet}',
+        '\\end{document}',
+      ].join('\n');
+
+      expect(() =>
+        parseModelOutput(
+          JSON.stringify({ ...validOutput, tailoredLatex: missingBullet }),
+          source
+        )
+      ).toThrow(/removed content/);
+    });
+
     it('rejects output that is not a complete LaTeX document', () => {
       expect(() =>
         parseModelOutput(

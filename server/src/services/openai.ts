@@ -40,6 +40,7 @@ const SYSTEM_PROMPT = `You are an expert LaTeX resume editor who tailors resumes
 Rules:
 - Return the FULL, complete, compilable LaTeX document, including the preamble and \\documentclass.
 - Preserve the preamble, packages, custom commands, macros, fonts, and layout commands unless a change is strictly required to compile.
+- Keep every bullet, section, project, and skill line. Reorder and reword freely, but never delete content.
 - Only change resume content: reorder sections and bullets so the most relevant experience leads, reword for clarity and impact, and mirror keywords from the job description where the candidate's real experience supports them.
 - Keep experience entries in reverse-chronological order, most recent first.
 - Never invent employers, job titles, dates, degrees, certifications, metrics, skills, or experience that are not in the original document.
@@ -98,7 +99,32 @@ export function isValidLatexDocument(value: string): boolean {
  * Validates and normalizes untrusted model output. Exported so parsing rules
  * can be tested without a network call.
  */
-export function parseModelOutput(content: string): TailorOutput {
+function countMacro(text: string, macro: string): number {
+  return (text.match(new RegExp(`\\\\${macro}\\b`, 'g')) ?? []).length;
+}
+
+function ensureContentPreserved(
+  sourceLatex: string,
+  tailoredLatex: string
+): void {
+  for (const macro of [
+    'resumeItem',
+    'resumeSubheading',
+    'resumeProjectHeading',
+    'section',
+  ]) {
+    if (countMacro(tailoredLatex, macro) < countMacro(sourceLatex, macro)) {
+      throw new AiProviderError(
+        'The AI removed content from the resume. Your original file was not changed. Please try again.'
+      );
+    }
+  }
+}
+
+export function parseModelOutput(
+  content: string,
+  sourceLatex?: string
+): TailorOutput {
   let json: unknown;
 
   try {
@@ -126,6 +152,10 @@ export function parseModelOutput(content: string): TailorOutput {
 
   if (!isValidLatexDocument(tailoredLatex)) {
     throw new AiProviderError(INVALID_LATEX_MESSAGE);
+  }
+
+  if (sourceLatex) {
+    ensureContentPreserved(sourceLatex, tailoredLatex);
   }
 
   return {
@@ -457,7 +487,7 @@ async function tailorWithOpenCodeGo(input: TailorInput): Promise<TailorOutput> {
         throw new AiProviderError(INVALID_RESPONSE_MESSAGE);
       }
 
-      return parseModelOutput(content);
+      return parseModelOutput(content, input.latexSource);
     } catch (error) {
       lastError = error;
       if (!(error instanceof AiProviderError)) {
@@ -528,7 +558,7 @@ async function tailorWithGemini(input: TailorInput): Promise<TailorOutput> {
         throw new AiProviderError(INVALID_RESPONSE_MESSAGE);
       }
 
-      return parseModelOutput(content);
+      return parseModelOutput(content, input.latexSource);
     } catch (error) {
       lastError = error;
       if (!(error instanceof AiProviderError)) {
@@ -574,7 +604,7 @@ async function tailorWithOpenAI(input: TailorInput): Promise<TailorOutput> {
       throw new AiProviderError(INVALID_RESPONSE_MESSAGE);
     }
 
-    return parseModelOutput(content);
+    return parseModelOutput(content, input.latexSource);
   } catch (error) {
     if (error instanceof AiProviderError) throw error;
 

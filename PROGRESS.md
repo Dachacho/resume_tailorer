@@ -61,7 +61,7 @@ human or real credentials.
 | ✅ | Health check | `src/app.ts` → `GET /api/health` |
 | ✅ | Auth/resume/payment routes mounted | `src/app.ts` |
 | ✅ | Consistent error handler | `src/middleware/error-handler.ts` |
-| ✅ | 132 Vitest tests (no live DB/network) | `src/**/*.test.ts` |
+| ✅ | 133 Vitest tests (no live DB/network) | `src/**/*.test.ts` |
 
 ---
 

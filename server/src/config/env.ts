@@ -17,7 +17,7 @@ const envSchema = z.object({
     .default('http://localhost:3001/api/auth/google/callback'),
   OPENAI_API_KEY: z.string().trim().min(1).optional(),
   OPENAI_MODEL: z.string().trim().min(1).default('gpt-4o-mini'),
-  AI_PROVIDER: z.enum(['mock', 'openai', 'opencode-go']).optional(),
+  AI_PROVIDER: z.enum(['mock', 'openai', 'opencode-go', 'gemini']).optional(),
   OPENCODE_API_KEY: z.string().trim().min(1).optional(),
   OPENCODE_GO_BASE_URL: z
     .string()
